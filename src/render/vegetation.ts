@@ -5,6 +5,7 @@ import type { OpenLandKind, OsmFeature } from '../osm';
 import type { RenderContext } from './context';
 import { el, n } from './dom';
 import { Mask } from './mask';
+import { outlinePath } from './water';
 
 const collection = (features: OsmFeature[]): FeatureCollection => ({ type: 'FeatureCollection', features });
 
@@ -42,7 +43,7 @@ export function drawOpenLand(ctx: RenderContext, layer: SVGGElement): void {
       'stroke-width': spec.width ?? 1,
       'stroke-linecap': 'round',
     }, pattern);
-    el('path', { d: ctx.proj.path(collection(features)) ?? '', fill: `url(#${id})`, 'fill-rule': 'evenodd' }, layer);
+    el('path', { d: ctx.proj.path(collection(features)) ?? '', fill: `url(#${id})`, 'fill-rule': 'nonzero' }, layer);
   }
 }
 
@@ -50,11 +51,11 @@ export function drawOpenLand(ctx: RenderContext, layer: SVGGElement): void {
 export function drawForestWash(ctx: RenderContext, layer: SVGGElement): string {
   if (!ctx.osm.forests.length) return '';
   const d = ctx.proj.path(collection(ctx.osm.forests)) ?? '';
+  el('path', { d, fill: PALETTE.forest, 'fill-opacity': 0.26, 'fill-rule': 'nonzero' }, layer);
+  // Dashed edge along real forest boundaries only, not where tiles cut the shape.
   el('path', {
-    d,
-    fill: PALETTE.forest,
-    'fill-opacity': 0.26,
-    'fill-rule': 'evenodd',
+    d: outlinePath(ctx, ctx.osm.forests),
+    fill: 'none',
     stroke: PALETTE.forest,
     'stroke-width': 1.2,
     'stroke-opacity': 0.5,
@@ -150,7 +151,7 @@ export function drawTrees(ctx: RenderContext, layer: SVGGElement, forestPath: st
 
   const clipId = ctx.id('forest-clip');
   const clip = el('clipPath', { id: clipId }, ctx.defs);
-  el('path', { d: forestPath, 'clip-rule': 'evenodd' }, clip);
+  el('path', { d: forestPath, 'clip-rule': 'nonzero' }, clip);
   layer.setAttribute('clip-path', `url(#${clipId})`);
 
   const { rng } = ctx.random.fork('trees');

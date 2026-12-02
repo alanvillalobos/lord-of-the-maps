@@ -1,115 +1,7 @@
-import type { Feature, FeatureCollection, Geometry, Position } from 'geojson';
-import osmtogeojson from 'osmtogeojson';
-import { type Coordinates, type MapShape, halfExtentsKm } from './model';
+import type { Feature, FeatureCollection, Geometry } from 'geojson';
 
 type Props = Record<string, string | undefined>;
 export type OsmFeature = Feature<Geometry, Props>;
-
-const KM_PER_DEG_LAT = 110.574;
-
-type RawElement = { type: string; tags?: Record<string, string>; nodes?: unknown[]; geometry?: unknown[] };
-
-/**
- * Convert Overpass JSON to GeoJSON, keep features touching the map's circle or rectangle, and fix
- * winding for d3. The coastline check comes back as a tag-only way (no geometry), which
- * osmtogeojson cannot convert, so it is removed and reported as a flag instead.
- */
-export function overpassToFeatures(
-  raw: unknown,
-  centre: Coordinates,
-  shape: MapShape,
-): { features: FeatureCollection; hasCoastline: boolean } {
-  const { halfW, halfH } = halfExtentsKm(shape);
-  const elements = ((raw as { elements?: RawElement[] }).elements ?? []);
-  const isCoastCheck = (e: RawElement) => e.type === 'way' && e.tags?.natural === 'coastline' && !e.geometry;
-  const hasCoastline = elements.some(isCoastCheck);
-  const converted = osmtogeojson({ ...(raw as object), elements: elements.filter((e) => !isCoastCheck(e)) }, { flatProperties: true });
-  const kmPerDegLon = 111.32 * Math.cos((centre.lat * Math.PI) / 180);
-
-  const features: Feature[] = [];
-  for (const feature of converted.features) {
-    if (!feature.geometry) continue;
-    const box = geometryBounds(feature.geometry);
-    if (!box) continue;
-    // Distance from the centre to the nearest point of the feature's bounding box.
-    const nearestLon = clamp(centre.lon, box[0], box[2]);
-    const nearestLat = clamp(centre.lat, box[1], box[3]);
-    const dx = (nearestLon - centre.lon) * kmPerDegLon;
-    const dy = (nearestLat - centre.lat) * KM_PER_DEG_LAT;
-    const outside = shape.kind === 'circle' ? Math.hypot(dx, dy) > halfW : Math.abs(dx) > halfW || Math.abs(dy) > halfH;
-    if (outside) continue;
-
-    features.push({ ...feature, geometry: rewindForD3(feature.geometry) } as Feature);
-  }
-  return { features: { type: 'FeatureCollection', features }, hasCoastline };
-}
-
-const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
-
-function eachPosition(geometry: Geometry, visit: (p: Position) => void): void {
-  switch (geometry.type) {
-    case 'Point':
-      visit(geometry.coordinates);
-      break;
-    case 'MultiPoint':
-    case 'LineString':
-      geometry.coordinates.forEach(visit);
-      break;
-    case 'MultiLineString':
-    case 'Polygon':
-      geometry.coordinates.forEach((line) => line.forEach(visit));
-      break;
-    case 'MultiPolygon':
-      geometry.coordinates.forEach((poly) => poly.forEach((ring) => ring.forEach(visit)));
-      break;
-    case 'GeometryCollection':
-      geometry.geometries.forEach((g) => eachPosition(g, visit));
-      break;
-  }
-}
-
-function geometryBounds(geometry: Geometry): [number, number, number, number] | null {
-  let w = Infinity;
-  let s = Infinity;
-  let e = -Infinity;
-  let n = -Infinity;
-  eachPosition(geometry, ([lon, lat]) => {
-    if (lon < w) w = lon;
-    if (lon > e) e = lon;
-    if (lat < s) s = lat;
-    if (lat > n) n = lat;
-  });
-  return Number.isFinite(w) ? [w, s, e, n] : null;
-}
-
-function planarArea(ring: Position[]): number {
-  let sum = 0;
-  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
-    sum += (ring[j][0] - ring[i][0]) * (ring[j][1] + ring[i][1]);
-  }
-  // Positive for counter-clockwise rings with longitude right and latitude up.
-  return sum / 2;
-}
-
-/**
- * d3-geo treats polygons spherically: exterior rings must be clockwise and holes counter-clockwise,
- * otherwise a small lake is read as "the whole world except this lake".
- */
-function rewindPolygon(rings: Position[][]): Position[][] {
-  return rings.map((ring, index) => {
-    const ccw = planarArea(ring) > 0;
-    const wantCcw = index > 0;
-    return ccw === wantCcw ? ring : [...ring].reverse();
-  });
-}
-
-function rewindForD3(geometry: Geometry): Geometry {
-  if (geometry.type === 'Polygon') return { ...geometry, coordinates: rewindPolygon(geometry.coordinates) };
-  if (geometry.type === 'MultiPolygon') {
-    return { ...geometry, coordinates: geometry.coordinates.map(rewindPolygon) };
-  }
-  return geometry;
-}
 
 // ---------------------------------------------------------------------------------------------
 // Classification into the renderer's thematic layers.
@@ -134,8 +26,12 @@ export type Classified = {
   railways: OsmFeature[];
   places: Place[];
   peaks: OsmFeature[];
+  /** Named ridge and arête lines, used to place mountains. */
+  ridges: OsmFeature[];
+  /** Name points for lakes, bays and seas (vector tiles carry water names separately from shapes). */
+  waterLabels: OsmFeature[];
+  /** Named woods, heaths and protected areas, labelled but not drawn as outlines. */
   namedNatural: OsmFeature[];
-  hasCoastline: boolean;
 };
 
 const PLACE_RANKS: PlaceRank[] = ['city', 'town', 'village', 'hamlet', 'suburb', 'neighbourhood'];
@@ -156,8 +52,9 @@ export function classify(collection: FeatureCollection): Classified {
     railways: [],
     places: [],
     peaks: [],
+    ridges: [],
+    waterLabels: [],
     namedNatural: [],
-    hasCoastline: false,
   };
 
   for (const raw of collection.features) {
@@ -166,8 +63,6 @@ export function classify(collection: FeatureCollection): Classified {
     const { natural, landuse, waterway, railway, place } = p;
     // Junction links (`primary_link` …) draw as their parent road class.
     const highway = roadClass(p.highway);
-
-    if (natural === 'coastline') out.hasCoastline = true;
 
     if (natural === 'water' && isArea(f)) out.waterAreas.push(f);
     if (waterway && isLine(f) && (waterway === 'river' || waterway === 'canal' || waterway === 'stream')) {
@@ -187,8 +82,10 @@ export function classify(collection: FeatureCollection): Classified {
     }
     if (railway === 'rail' && isLine(f)) out.railways.push(f);
     if (natural === 'peak' && f.geometry.type === 'Point') out.peaks.push(f);
-    if (p.name && isArea(f) && (natural === 'wood' || landuse === 'forest' || natural === 'heath' ||
-      natural === 'wetland' || natural === 'scrub')) {
+    if (natural === 'ridge' && isLine(f)) out.ridges.push(f);
+    if (p.water_label && p.name && (f.geometry.type === 'Point' || isLine(f))) out.waterLabels.push(f);
+    if (p.name && isArea(f) && (p.protected_area || natural === 'wood' || landuse === 'forest' ||
+      natural === 'heath' || natural === 'wetland' || natural === 'scrub')) {
       out.namedNatural.push(f);
     }
 

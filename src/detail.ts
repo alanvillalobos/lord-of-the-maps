@@ -14,7 +14,7 @@ export type Detail = Record<DetailKey, DetailLevel>;
 export const DETAIL_LABELS: Record<DetailKey, string> = {
   roads: 'Roads & railways',
   water: 'Rivers & lakes',
-  relief: 'Mountains & hills',
+  relief: 'Mountains',
   vegetation: 'Forests & fields',
   settlements: 'Settlements',
   labels: 'Names',
@@ -69,20 +69,18 @@ export const LABEL_SCALE: Record<DetailLevel, number> = { 5: 1, 4: 1.12, 3: 1.25
 export const TREE_SPACING: Record<DetailLevel, number | null> = { 5: 18, 4: 24, 3: 32, 2: 46, 1: null };
 export const showOpenLand = (level: DetailLevel) => level >= 3;
 
-export type ReliefParams = {
-  mountainSpacing: number;
-  hillSpacing: number;
-  maxHills: number;
-  /** Fill broad massifs beyond the ridge chains. */
-  fillMassifs: boolean;
-};
+/**
+ * Minimum distance in px between mountain symbols. Peaks are placed highest first, so tighter
+ * spacing admits lesser summits and denser ridge chains.
+ */
+export type ReliefParams = { mountainSpacing: number };
 
 export const RELIEF_PARAMS: Record<DetailLevel, ReliefParams> = {
-  5: { mountainSpacing: 34, hillSpacing: 24, maxHills: 700, fillMassifs: true },
-  4: { mountainSpacing: 40, hillSpacing: 30, maxHills: 350, fillMassifs: true },
-  3: { mountainSpacing: 50, hillSpacing: 38, maxHills: 160, fillMassifs: true },
-  2: { mountainSpacing: 64, hillSpacing: 50, maxHills: 0, fillMassifs: true },
-  1: { mountainSpacing: 90, hillSpacing: 60, maxHills: 0, fillMassifs: false },
+  5: { mountainSpacing: 34 },
+  4: { mountainSpacing: 40 },
+  3: { mountainSpacing: 50 },
+  2: { mountainSpacing: 64 },
+  1: { mountainSpacing: 90 },
 };
 
 /** Filter the classified OSM layers down to the requested detail. */
@@ -110,7 +108,10 @@ export function applyDetail(osm: Classified, detail: Detail, proj: MapProjection
       track: osm.roads.track.filter(keepRoad),
     },
     railways: detail.roads >= 2 ? osm.railways : [],
-    waterAreas: minLake ? osm.waterAreas.filter((f) => proj.path.area(f) >= minLake) : osm.waterAreas,
+    // Pieces cut at a tile edge belong to larger water bodies, so they are never dropped by size.
+    waterAreas: minLake
+      ? osm.waterAreas.filter((f) => f.properties.tile_piece === 'yes' || proj.path.area(f) >= minLake)
+      : osm.waterAreas,
     waterways: {
       river: osm.waterways.river,
       canal: detail.water >= 3 ? osm.waterways.canal : [],

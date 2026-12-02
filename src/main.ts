@@ -1,14 +1,12 @@
 import './styles.css';
-import { DAY_MS, cacheGet, cacheSet, loadFormValues, saveFormValues } from './cache';
+import { DAY_MS, cacheGet, cacheSet, loadFormValues, removeLegacyBundles, saveFormValues } from './cache';
 import { DETAIL_KEYS, DETAIL_LABELS, LEVEL_NAMES, toLevel } from './detail';
 import { download, exportBaseName, renderPng, serializeSvg } from './export';
 import { geocodeAddress } from './geocode';
 import { computeBounds, mapCacheKey, parseDetail, parseInput, readForm, withDefaults, writeForm } from './input';
 import { type Coordinates, FONT_FAMILY, MapError, type MapData, type MapShape } from './model';
-import { overpassToFeatures } from './osm';
-import { fetchOverpass } from './overpass';
 import { type RenderStats, renderMap } from './render/svg';
-import { fetchTerrain } from './terrain';
+import { fetchMapFeatures } from './tiles';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const form = $<HTMLFormElement>('map-form');
@@ -160,21 +158,11 @@ async function loadMapData(centre: Coordinates, shape: MapShape, displayName: st
     return { ...cached, request: { centre, shape, displayName } };
   }
 
-  setProgress('Gathering rivers, roads and settlements, and surveying the heights…');
-  const [raw, terrain] = await Promise.all([
-    fetchOverpass(bounds, (server, attempt, total) =>
-      setProgress(
-        attempt === 1
-          ? `Gathering rivers, roads and settlements from ${server.name}…`
-          : `Busy servers; asking ${server.name} instead (attempt ${attempt} of ${total})…`,
-      ),
-    ),
-    fetchTerrain(bounds),
-  ]);
-  setProgress('Sorting the surveyors’ notes…');
-  await nextFrame();
-  const { features, hasCoastline } = overpassToFeatures(raw, centre, shape);
-  const data: MapData = { request: { centre, shape, displayName }, bounds, features, terrain, hasCoastline };
+  setProgress('Gathering rivers, roads and settlements…');
+  const { features, zoom } = await fetchMapFeatures(bounds, centre, shape, (done, total, source) =>
+    setProgress(`Gathering rivers, roads and settlements from ${source}… (${done} of ${total} tiles)`),
+  );
+  const data: MapData = { request: { centre, shape, displayName }, bounds, features, tileZoom: zoom };
   await cacheSet(key, data, 7 * DAY_MS);
   return data;
 }
@@ -280,4 +268,5 @@ void (async () => {
   writeForm(form, withDefaults(await loadFormValues()));
   syncVisibility();
   syncDetailLabels();
+  void removeLegacyBundles();
 })();

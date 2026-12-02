@@ -250,10 +250,12 @@ export function drawDecorations(ctx: RenderContext, layer: SVGGElement, title: T
   drawScaleBar(ctx, layer);
   drawCompass(ctx, layer);
   drawTitle(ctx, layer, title);
+  // Shrink the credit line to fit narrow maps; it must stay legible in full.
+  const attributionSize = Math.min(16, (16 * (ctx.proj.width - 120)) / ctx.measure(ATTRIBUTION, 16));
   const attribution = el('text', {
     x: n(ctx.proj.width / 2),
     y: ctx.proj.height - 38,
-    'font-size': 16,
+    'font-size': n(attributionSize),
     'text-anchor': 'middle',
     fill: PALETTE.inkSoft,
   }, layer);

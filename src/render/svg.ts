@@ -12,7 +12,7 @@ import { drawParchment } from './parchment';
 import { createRandom } from './random';
 import { drawRoutes } from './routes';
 import { drawSettlements, placeSettlements } from './settlements';
-import { analyseTerrain, drawElevationBands, drawRelief, placeRelief } from './terrain';
+import { drawRelief, placePeaks, placeRidges } from './relief';
 import { drawForestWash, drawOpenLand, drawTrees } from './vegetation';
 import { drawWaterAreas, drawWaterways, waterMaskPaths } from './water';
 
@@ -20,7 +20,6 @@ export type Measure = RenderContext['measure'];
 
 const LAYER_NAMES = [
   'parchment',
-  'elevation',
   'land-use',
   'forest-wash',
   'water',
@@ -69,7 +68,7 @@ function compose(data: MapData, measure: Measure, detail: Detail): { svg: SVGSVG
   const ctx: RenderContext = {
     data,
     proj,
-    osm: applyDetail({ ...classified, hasCoastline: classified.hasCoastline || Boolean(data.hasCoastline) }, detail, proj),
+    osm: applyDetail(classified, detail, proj),
     detail,
     random: createRandom(seedString(data.request.centre, data.request.shape)),
     defs,
@@ -112,24 +111,24 @@ function compose(data: MapData, measure: Measure, detail: Detail): { svg: SVGSVG
 
   drawParchment(ctx, layers.parchment);
 
-  const terrain = analyseTerrain(ctx);
-  ctx.blocked.paint(waterMaskPaths(ctx, terrain.sea));
+  ctx.blocked.paint(waterMaskPaths(ctx));
 
-  drawElevationBands(ctx, layers.elevation, terrain);
   drawOpenLand(ctx, layers['land-use']);
   const forestPath = drawForestWash(ctx, layers['forest-wash']);
-  drawWaterAreas(ctx, layers.water, terrain.sea);
+  drawWaterAreas(ctx, layers.water);
   drawWaterways(ctx, layers.waterways);
   drawRoutes(ctx, layers.routes);
 
-  // Placement order: settlements, then labels, then relief and trees avoid both.
+  // Placement order: settlements, then peaks, then names (clear of both), then ridge mountains and
+  // trees in the space that is left.
   const marks = placeSettlements(ctx);
+  const peaks = placePeaks(ctx);
   const title = layoutTitle(ctx);
   const reserved = [title.box, ...decorationBoxes(ctx)];
-  const labels = placeLabels(ctx, marks, reserved);
+  const labels = placeLabels(ctx, marks, peaks, reserved);
   // On rectangular maps the compass and scale sit over the land; keep symbols out from under them.
   for (const box of reserved) ctx.blocked.addBox(box);
-  const relief = placeRelief(ctx, terrain);
+  const relief = [...peaks.values(), ...placeRidges(ctx)];
 
   drawRelief(ctx, layers.relief, relief);
   drawTrees(ctx, layers.trees, forestPath);

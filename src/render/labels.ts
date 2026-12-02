@@ -1,3 +1,4 @@
+import { geoContains } from 'd3-geo';
 import type { Feature, Point as GeoPoint, Position } from 'geojson';
 import { LABEL_SCALE, MAX_LABELS } from '../detail';
 import { PALETTE } from '../model';
@@ -5,7 +6,11 @@ import type { OsmFeature } from '../osm';
 import type { MapProjection, Point } from '../projection';
 import type { RenderContext } from './context';
 import { type Box, boxesOverlap, el, length, n, pointAlong } from './dom';
+import { type ReliefGlyph, glyphBox } from './relief';
 import { type SettlementMark, markBox } from './settlements';
+
+/** Water smaller than this (square px) is too small to carry a name at map scale. */
+const MIN_NAMED_WATER_AREA = 1500;
 
 /**
  * Circle maps: labels may spill into the margin up to the inner border, so names near the rim stay
@@ -64,7 +69,11 @@ function longestLine(features: OsmFeature[], ctx: RenderContext): Point[] {
   return best;
 }
 
-function buildCandidates(ctx: RenderContext, marks: SettlementMark[]): Candidate[] {
+function buildCandidates(
+  ctx: RenderContext,
+  marks: SettlementMark[],
+  peakGlyphs: Map<OsmFeature, ReliefGlyph>,
+): Candidate[] {
   const out: Candidate[] = [];
   const { proj } = ctx;
 
@@ -129,13 +138,77 @@ function buildCandidates(ctx: RenderContext, marks: SettlementMark[]): Candidate
     const [lon, lat] = (f.geometry as GeoPoint).coordinates;
     const [x, y] = proj.project(lon, lat);
     if (!proj.inside(x, y, 10)) continue;
+    // Set the name clear of the peak's own mountain symbol.
+    const glyph = peakGlyphs.get(f);
     out.push({
       text: name,
       rank: 4,
       population: 0,
       weight: Number.parseFloat(f.properties.ele ?? '') || 0,
       style: { size: 16, italic: true, spacing: 0.5, fill: PALETTE.ink },
-      anchor: { type: 'point', x, y, gap: 14 },
+      anchor: { type: 'point', x, y, gap: glyph ? glyph.size * 0.75 + 4 : 14 },
+    });
+  }
+
+  // Ridges are named along their line, like rivers.
+  const ridgesByName = new Map<string, OsmFeature[]>();
+  for (const f of ctx.osm.ridges) {
+    const name = f.properties.name;
+    if (name) ridgesByName.set(name, [...(ridgesByName.get(name) ?? []), f]);
+  }
+  for (const [name, features] of ridgesByName) {
+    const points = longestLine(features, ctx);
+    if (points.length < 2) continue;
+    out.push({
+      text: name,
+      rank: 5.5,
+      population: 0,
+      weight: length(points),
+      style: { size: 15, italic: true, spacing: 2, fill: PALETTE.inkSoft },
+      anchor: { type: 'line', points },
+    });
+  }
+
+  // Vector tiles name lakes, bays and seas with separate points that carry no size. Each name is
+  // sized by the drawn water it sits in; names over no visible water (pools, museums) are skipped.
+  for (const f of ctx.osm.waterLabels) {
+    if (f.geometry.type !== 'Point') {
+      // A centre line through a large lake: set the name along it, like a river.
+      const points = longestLine([f], ctx);
+      if (points.length < 2) continue;
+      out.push({
+        text: f.properties.name!,
+        rank: 2.5,
+        population: 0,
+        weight: length(points),
+        style: { size: 24, italic: true, spacing: 3, fill: PALETTE.inkSoft },
+        anchor: { type: 'line', points },
+      });
+      continue;
+    }
+    const [lon, lat] = (f.geometry as GeoPoint).coordinates;
+    const [x, y] = proj.project(lon, lat);
+    if (!proj.inside(x, y, 24)) continue;
+    const cls = f.properties.water_label ?? 'lake';
+    const container = ctx.osm.waterAreas.find((w) => geoContains(w, [lon, lat]));
+    if (!container) continue;
+    const sea = cls === 'ocean' || cls === 'sea';
+    const inlet = cls === 'bay' || cls === 'strait' || cls === 'lagoon';
+    // Tile pieces of large water are cut at tile edges, so a piece's area understates the whole.
+    const waterArea = container.properties.tile_piece === 'yes' ? Infinity : area(container);
+    if (!sea && !inlet && waterArea < MIN_NAMED_WATER_AREA) continue;
+    out.push({
+      text: f.properties.name!,
+      rank: sea ? 1.5 : inlet ? 5 : waterArea >= 40000 ? 2.5 : waterArea >= 8000 ? 4.5 : 7,
+      population: 0,
+      weight: Number.isFinite(waterArea) ? waterArea : 1e9,
+      style: {
+        size: sea ? 32 : inlet ? 18 : Math.max(15, Math.min(30, Math.sqrt(Math.min(waterArea, 90000)) / 10)),
+        italic: true,
+        spacing: sea ? 6 : 2,
+        fill: PALETTE.inkSoft,
+      },
+      anchor: { type: 'area', x, y },
     });
   }
 
@@ -231,16 +304,21 @@ const inside = (inner: Box, outer: Box) =>
  * Priority-ordered, collision-aware placement: each label tries eight anchors and takes the first
  * that does not collide with an already-placed label or settlement mark.
  */
-export function placeLabels(ctx: RenderContext, marks: SettlementMark[], reserved: Box[]): PlacedLabel[] {
+export function placeLabels(
+  ctx: RenderContext,
+  marks: SettlementMark[],
+  peakGlyphs: Map<OsmFeature, ReliefGlyph>,
+  reserved: Box[],
+): PlacedLabel[] {
   const placed: PlacedLabel[] = [];
   const placedBoxes: Box[] = [...reserved];
-  const markBoxes = marks.map(markBox);
+  const markBoxes = [...marks.map(markBox), ...[...peakGlyphs.values()].map((g) => glyphBox(g.kind, g.x, g.y, g.size))];
   const usedText = new Set<string>();
   const frame = labelFrame(ctx.proj);
   const maxLabels = MAX_LABELS[ctx.detail.labels];
 
   const scale = LABEL_SCALE[ctx.detail.labels];
-  for (const candidate of buildCandidates(ctx, marks)) {
+  for (const candidate of buildCandidates(ctx, marks, peakGlyphs)) {
     if (placed.length >= maxLabels) break;
     const c = { ...candidate, style: { ...candidate.style, size: candidate.style.size * scale } };
     const text = c.style.upper ? c.text.toLocaleUpperCase() : c.text;

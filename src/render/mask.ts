@@ -31,7 +31,7 @@ export class Mask {
       for (const { d, fill, strokeWidth } of paths) {
         if (!d) continue;
         const path = new Path2D(d);
-        if (fill) ctx.fill(path, 'evenodd');
+        if (fill) ctx.fill(path, 'nonzero');
         if (strokeWidth) {
           ctx.lineWidth = strokeWidth;
           ctx.stroke(path);

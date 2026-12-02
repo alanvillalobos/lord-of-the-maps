@@ -168,7 +168,8 @@ export function seedString(centre: Coordinates, shape: MapShape): string {
 }
 
 export function mapCacheKey(centre: Coordinates, shape: MapShape): string {
-  return shape.kind === 'circle' ? `map:${seedString(centre, shape)}` : `map:rect:${seedString(centre, shape)}`;
+  // v2: vector-tile bundles. Older Overpass + terrain bundles under the v1 keys are never read again.
+  return `map:v2:${shape.kind}:${seedString(centre, shape)}`;
 }
 
 export function normalizeAddress(address: string): string {

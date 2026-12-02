@@ -21,6 +21,40 @@ export function ringsToPath(polygons: PolygonRings[]): string {
   return polygons.map((rings) => rings.map((r) => polyline(r, true)).join('')).join('');
 }
 
+/**
+ * The visible outline of a ring: its segments minus any lying along a vector-tile edge, where the
+ * shape was cut rather than where the real shoreline or forest edge is.
+ */
+export function outlineRuns(ctx: RenderContext, ring: Point[]): Point[][] {
+  const runs: Point[][] = [];
+  let run: Point[] = [];
+  const onEdge = (a: Point, b: Point) =>
+    ctx.proj.onTileEdge(a[0], a[1]) && ctx.proj.onTileEdge(b[0], b[1]) &&
+    (Math.abs(a[0] - b[0]) < 0.6 || Math.abs(a[1] - b[1]) < 0.6);
+  for (let i = 1; i < ring.length; i++) {
+    if (onEdge(ring[i - 1], ring[i])) {
+      if (run.length > 1) runs.push(run);
+      run = [];
+      continue;
+    }
+    if (run.length === 0) run.push(ring[i - 1]);
+    run.push(ring[i]);
+  }
+  if (run.length > 1) runs.push(run);
+  return runs;
+}
+
+/** Outline path data for polygon features, without tile seams. */
+export function outlinePath(ctx: RenderContext, features: OsmFeature[]): string {
+  let d = '';
+  for (const f of features) {
+    for (const rings of projectPolygons(ctx, f.geometry)) {
+      for (const ring of rings) for (const run of outlineRuns(ctx, ring)) d += polyline(run);
+    }
+  }
+  return d;
+}
+
 /** An irregular line following a shoreline at a distance, on the land side, broken into strokes. */
 function rippleLines(ctx: RenderContext, ring: Point[], isHole: boolean, offset: number): Point[][] {
   if (ring.length < 4 || length(ring) < 90) return [];
@@ -52,7 +86,8 @@ function rippleLines(ctx: RenderContext, ring: Point[], isHole: boolean, offset:
     const idx = i % count;
     const [x, y] = pts[idx];
     const offCanvas = x < -20 || y < -20 || x > ctx.proj.width + 20 || y > ctx.proj.height + 20;
-    const gap = offCanvas || noise(x * 0.011 + offset, y * 0.011) > 0.55;
+    // No ripples along tile seams: that edge is a cut, not a shore.
+    const gap = offCanvas || ctx.proj.onTileEdge(x, y, 1) || noise(x * 0.011 + offset, y * 0.011) > 0.55;
     if (gap) {
       if (current.length > 2) lines.push(current);
       current = [];
@@ -66,38 +101,30 @@ function rippleLines(ctx: RenderContext, ring: Point[], isHole: boolean, offset:
   return lines;
 }
 
-/** Layer 5: sea (derived from elevation when OSM reports a coastline) and OSM water bodies. */
-export function drawWaterAreas(ctx: RenderContext, layer: SVGGElement, sea: PolygonRings[]): void {
-  const ripples: string[] = [];
+/** Water bodies: lakes, reservoirs, wide rivers and the sea, each piece cut at tile edges. */
+export function drawWaterAreas(ctx: RenderContext, layer: SVGGElement): void {
+  const water = ctx.osm.waterAreas;
+  if (!water.length) return;
+  el('path', { d: ctx.proj.path(collection(water)) ?? '', fill: PALETTE.water, 'fill-rule': 'nonzero' }, layer);
+  el('path', {
+    d: outlinePath(ctx, water),
+    fill: 'none',
+    stroke: PALETTE.ink,
+    'stroke-width': 1.4,
+    'stroke-linejoin': 'round',
+    'stroke-linecap': 'round',
+  }, layer);
 
-  if (sea.length) {
-    el('path', { d: ringsToPath(sea), fill: PALETTE.water, stroke: PALETTE.ink, 'stroke-width': 1.8, 'stroke-linejoin': 'round' }, layer);
-    for (const rings of sea) {
+  const ripples: string[] = [];
+  for (const f of water) {
+    // The sea gets a second, wider ripple line, as on engraved coastal charts.
+    const offsets = f.properties.water === 'ocean' ? [8, 16] : [6];
+    for (const rings of projectPolygons(ctx, f.geometry)) {
       rings.forEach((ring, i) => {
-        for (const line of rippleLines(ctx, ring, i > 0, 8)) ripples.push(polyline(line));
-        for (const line of rippleLines(ctx, ring, i > 0, 16)) ripples.push(polyline(line));
+        for (const offset of offsets) for (const line of rippleLines(ctx, ring, i > 0, offset)) ripples.push(polyline(line));
       });
     }
   }
-
-  const lakes = ctx.osm.waterAreas;
-  if (lakes.length) {
-    el('path', {
-      d: ctx.proj.path(collection(lakes)) ?? '',
-      fill: PALETTE.water,
-      stroke: PALETTE.ink,
-      'stroke-width': 1.3,
-      'stroke-linejoin': 'round',
-    }, layer);
-    for (const lake of lakes) {
-      for (const rings of projectPolygons(ctx, lake.geometry)) {
-        rings.forEach((ring, i) => {
-          for (const line of rippleLines(ctx, ring, i > 0, 6)) ripples.push(polyline(line));
-        });
-      }
-    }
-  }
-
   if (ripples.length) {
     el('path', {
       d: ripples.join(''),
@@ -134,9 +161,8 @@ export function drawWaterways(ctx: RenderContext, layer: SVGGElement): void {
  * Water shapes that symbols must avoid. Streams are left out: in hill country they are dense enough
  * at map scale to exclude nearly every mountain, and engraved relief conventionally sits over them.
  */
-export function waterMaskPaths(ctx: RenderContext, sea: PolygonRings[]) {
+export function waterMaskPaths(ctx: RenderContext) {
   const paths: { d: string; fill?: boolean; strokeWidth?: number }[] = [];
-  if (sea.length) paths.push({ d: ringsToPath(sea), fill: true, strokeWidth: 4 });
   if (ctx.osm.waterAreas.length) {
     paths.push({ d: ctx.proj.path(collection(ctx.osm.waterAreas)) ?? '', fill: true, strokeWidth: 4 });
   }

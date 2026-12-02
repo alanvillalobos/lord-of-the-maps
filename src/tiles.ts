@@ -1,0 +1,536 @@
+import { VectorTile, classifyRings } from '@mapbox/vector-tile';
+import type { Feature, FeatureCollection, Geometry, Position } from 'geojson';
+import { PbfReader } from 'pbf';
+import { type Bounds, type Coordinates, MapError, type MapShape, halfExtentsKm } from './model';
+
+/**
+ * Map features come from OpenMapTiles-schema vector tiles: small, CDN-cached pieces of
+ * OpenStreetMap data. Each tile is tried on OpenStreetMap US (a US non-profit) first and falls back
+ * to OpenFreeMap (Hungary). Both serve the same schema, so a map can mix tiles from either.
+ */
+export type TileSource = {
+  name: string;
+  template: () => Promise<string>;
+  /** Most requests this source may have in flight at once. */
+  maxParallel: number;
+};
+
+const OSM_US: TileSource = {
+  name: 'OpenStreetMap US',
+  template: async () => 'https://tiles.openstreetmap.us/vector/openmaptiles/{z}/{x}/{y}.mvt',
+  maxParallel: 8,
+};
+
+let openFreeMapTemplate: Promise<string> | null = null;
+const OPENFREEMAP: TileSource = {
+  name: 'OpenFreeMap',
+  // Its terms allow at most 4 parallel requests for downloads like this one.
+  maxParallel: 4,
+  // The tile URL contains the build date, so read it from the TileJSON once.
+  template: () => {
+    openFreeMapTemplate ??= fetch('https://tiles.openfreemap.org/planet')
+      .then((r) => (r.ok ? r.json() : Promise.reject(new Error(`HTTP ${r.status}`))))
+      .then((tilejson: { tiles?: string[] }) => tilejson.tiles?.[0] ?? Promise.reject(new Error('No tile URL')));
+    openFreeMapTemplate.catch(() => (openFreeMapTemplate = null));
+    return openFreeMapTemplate;
+  },
+};
+
+export const TILE_SOURCES = [OSM_US, OPENFREEMAP];
+
+/** Tiles in flight at once overall; each source is further limited by its own `maxParallel`. */
+const CONCURRENCY = 8;
+const TILE_TIMEOUT_MS = 20_000;
+/** Use the most detailed zoom (≤ 14) whose tile count stays at or under this. */
+const MAX_TILES = 300;
+const MAX_ZOOM = 14;
+/** After this many consecutive failures on the primary source, send remaining tiles to the fallback. */
+const PRIMARY_FAILURE_LIMIT = 3;
+
+// ---------------------------------------------------------------------------------------------
+// Tile maths
+
+const lonToTileX = (lon: number, z: number) => ((lon + 180) / 360) * 2 ** z;
+const latToTileY = (lat: number, z: number) => {
+  const phi = (lat * Math.PI) / 180;
+  return ((1 - Math.log(Math.tan(phi) + 1 / Math.cos(phi)) / Math.PI) / 2) * 2 ** z;
+};
+const tileXToLon = (x: number, z: number) => (x / 2 ** z) * 360 - 180;
+const tileYToLat = (y: number, z: number) => (Math.atan(Math.sinh(Math.PI * (1 - (2 * y) / 2 ** z))) * 180) / Math.PI;
+
+type TileId = { x: number; y: number; z: number };
+
+function tilesFor(bounds: Bounds, z: number): TileId[] {
+  const tiles: TileId[] = [];
+  const x0 = Math.floor(lonToTileX(bounds.west, z));
+  const x1 = Math.floor(lonToTileX(bounds.east, z));
+  const y0 = Math.floor(latToTileY(bounds.north, z));
+  const y1 = Math.floor(latToTileY(bounds.south, z));
+  for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) tiles.push({ x, y, z });
+  return tiles;
+}
+
+export function chooseZoom(bounds: Bounds): number {
+  for (let z = MAX_ZOOM; z > 8; z--) if (tilesFor(bounds, z).length <= MAX_TILES) return z;
+  return 8;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Fetching
+
+const inFlight = new Map<TileSource, number>();
+const waiting = new Map<TileSource, (() => void)[]>();
+
+/** Run `task` once fewer than `source.maxParallel` requests to that source are in flight. */
+async function limited<T>(source: TileSource, task: () => Promise<T>): Promise<T> {
+  while ((inFlight.get(source) ?? 0) >= source.maxParallel) {
+    await new Promise<void>((resolve) => waiting.set(source, [...(waiting.get(source) ?? []), resolve]));
+  }
+  inFlight.set(source, (inFlight.get(source) ?? 0) + 1);
+  try {
+    return await task();
+  } finally {
+    inFlight.set(source, (inFlight.get(source) ?? 1) - 1);
+    waiting.get(source)?.shift()?.();
+  }
+}
+
+async function fetchTileFrom(source: TileSource, tile: TileId): Promise<Uint8Array | null> {
+  return limited(source, () => fetchTileUnlimited(source, tile));
+}
+
+async function fetchTileUnlimited(source: TileSource, tile: TileId): Promise<Uint8Array | null> {
+  const url = (await source.template())
+    .replace('{z}', String(tile.z))
+    .replace('{x}', String(tile.x))
+    .replace('{y}', String(tile.y));
+  const response = await fetch(url, { signal: AbortSignal.timeout(TILE_TIMEOUT_MS) });
+  // Empty tiles (open ocean, empty land) may come back as "no content".
+  if (response.status === 204 || response.status === 404) return null;
+  if (!response.ok) throw new Error(`${source.name} HTTP ${response.status}`);
+  let bytes = new Uint8Array(await response.arrayBuffer());
+  // Some servers send gzip-compressed tiles without a Content-Encoding header.
+  if (bytes[0] === 0x1f && bytes[1] === 0x8b) {
+    const stream = new Blob([bytes as Uint8Array<ArrayBuffer>]).stream().pipeThrough(new DecompressionStream('gzip'));
+    bytes = new Uint8Array(await new Response(stream).arrayBuffer());
+  }
+  return bytes;
+}
+
+export type TileProgress = (done: number, total: number, source: string) => void;
+
+/** Fetch every tile covering the bounds and convert them to GeoJSON features in tag-style properties. */
+export async function fetchMapFeatures(
+  bounds: Bounds,
+  centre: Coordinates,
+  shape: MapShape,
+  onProgress?: TileProgress,
+): Promise<{ features: FeatureCollection; zoom: number }> {
+  const zoom = chooseZoom(bounds);
+  const tiles = tilesFor(bounds, zoom);
+  const decoded: Feature[][] = new Array(tiles.length);
+  let done = 0;
+  let primaryFailures = 0;
+  let lastSource = TILE_SOURCES[0].name;
+  let next = 0;
+
+  const worker = async () => {
+    while (next < tiles.length) {
+      const index = next++;
+      const tile = tiles[index];
+      let bytes: Uint8Array | null = null;
+      let fetched = false;
+      const sources = primaryFailures >= PRIMARY_FAILURE_LIMIT ? TILE_SOURCES.slice(1) : TILE_SOURCES;
+      const errors: string[] = [];
+      for (const source of sources) {
+        try {
+          bytes = await fetchTileFrom(source, tile);
+          fetched = true;
+          lastSource = source.name;
+          if (source === TILE_SOURCES[0]) primaryFailures = 0;
+          break;
+        } catch (error) {
+          if (source === TILE_SOURCES[0]) primaryFailures++;
+          errors.push(error instanceof Error ? error.message : String(error));
+        }
+      }
+      if (!fetched) throw new MapError('tiles-failed', `Tile ${tile.z}/${tile.x}/${tile.y}: ${errors.join('; ')}`);
+      decoded[index] = bytes ? decodeTile(bytes, tile) : [];
+      onProgress?.(++done, tiles.length, lastSource);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(CONCURRENCY, tiles.length) }, worker));
+
+  const all = stitchLines(decoded.flat(), zoom);
+  return { features: { type: 'FeatureCollection', features: keepInside(all, centre, shape) }, zoom };
+}
+
+// ---------------------------------------------------------------------------------------------
+// Decoding: OpenMapTiles schema → OSM-style tags the classifier understands
+
+type Props = Record<string, string | undefined>;
+
+const LANDCOVER: Record<string, Props> = {
+  wood: { natural: 'wood' },
+  forest: { landuse: 'forest' },
+  scrub: { natural: 'scrub' },
+  heath: { natural: 'heath' },
+  meadow: { landuse: 'meadow' },
+  grassland: { landuse: 'meadow' },
+  fell: { landuse: 'meadow' },
+  farmland: { landuse: 'farmland' },
+  farm: { landuse: 'farmland' },
+  orchard: { landuse: 'orchard' },
+  vineyard: { landuse: 'orchard' },
+};
+const WATER_CLASSES = new Set(['ocean', 'lake', 'river', 'pond', 'basin', 'reservoir', 'lagoon']);
+const ROAD_CLASSES = new Set(['motorway', 'trunk', 'primary', 'secondary', 'tertiary']);
+const PLACE_CLASSES = new Set(['city', 'town', 'village', 'hamlet', 'suburb', 'neighbourhood']);
+const PARK_CLASSES = new Set(['national_park', 'nature_reserve', 'protected_area', 'state_park', 'wilderness_area']);
+
+/** Translate one tile feature, or return null for features the renderer does not draw. */
+function tagsFor(layer: string, p: Record<string, unknown>, type: number): Props | null {
+  const s = (k: string) => (p[k] === undefined || p[k] === null ? undefined : String(p[k]));
+  const name = s('name:latin') ?? s('name');
+  const cls = s('class');
+  const subclass = s('subclass');
+  const isLine = type === 2;
+  const isArea = type === 3;
+  switch (layer) {
+    case 'landcover': {
+      if (!isArea) return null;
+      if (cls === 'wetland') return { natural: 'wetland' };
+      const tags = LANDCOVER[subclass ?? ''] ?? (cls === 'wood' ? { natural: 'wood' } : null);
+      return tags ? { ...tags } : null;
+    }
+    case 'water':
+      return isArea && cls && WATER_CLASSES.has(cls) ? { natural: 'water', water: cls } : null;
+    case 'waterway':
+      return isLine && (cls === 'river' || cls === 'stream' || cls === 'canal') ? { waterway: cls, name } : null;
+    case 'transportation': {
+      if (!isLine) return null;
+      if (cls === 'rail') return subclass === 'rail' ? { railway: 'rail' } : null;
+      const ramp = s('ramp') === '1' ? '_link' : '';
+      if (cls && ROAD_CLASSES.has(cls)) return { highway: cls + ramp };
+      // OpenMapTiles merges residential and unclassified roads into "minor".
+      if (cls === 'minor') return { highway: 'residential' };
+      if (cls === 'track') return { highway: 'track' };
+      if (cls === 'path' && (subclass === 'path' || subclass === 'bridleway')) return { highway: 'path' };
+      return null;
+    }
+    case 'mountain_peak':
+      if (type === 1 && (cls === 'peak' || cls === 'volcano')) return { natural: 'peak', name, ele: s('ele') };
+      if (isLine && (cls === 'ridge' || cls === 'arete')) return { natural: 'ridge', name };
+      return null;
+    case 'place':
+      if (type !== 1 || !name || !cls || !PLACE_CLASSES.has(cls)) return null;
+      // No population in the schema; its importance rank (1 = most important) stands in for it.
+      return { place: cls, name, population: String(Math.max(0, 100 - Number(s('rank') ?? 50))) };
+    case 'water_name':
+      // Points for small water; big lakes are named along a centre line instead.
+      return (type === 1 || isLine) && name ? { water_label: cls ?? 'lake', name } : null;
+    case 'park':
+      return isArea && name && cls && PARK_CLASSES.has(cls) ? { protected_area: cls, name } : null;
+    default:
+      return null;
+  }
+}
+
+type XY = { x: number; y: number };
+
+/** Clip a ring to the tile square (Sutherland–Hodgman), so neighbouring tiles abut instead of overlap. */
+function clipRing(ring: XY[], size: number): XY[] {
+  let out = ring;
+  const edges: [(p: XY) => boolean, (a: XY, b: XY) => XY][] = [
+    [(p) => p.x >= 0, (a, b) => ({ x: 0, y: a.y + ((b.y - a.y) * (0 - a.x)) / (b.x - a.x) })],
+    [(p) => p.x <= size, (a, b) => ({ x: size, y: a.y + ((b.y - a.y) * (size - a.x)) / (b.x - a.x) })],
+    [(p) => p.y >= 0, (a, b) => ({ x: a.x + ((b.x - a.x) * (0 - a.y)) / (b.y - a.y), y: 0 })],
+    [(p) => p.y <= size, (a, b) => ({ x: a.x + ((b.x - a.x) * (size - a.y)) / (b.y - a.y), y: size })],
+  ];
+  for (const [inside, intersect] of edges) {
+    const input = out;
+    out = [];
+    for (let i = 0; i < input.length; i++) {
+      const current = input[i];
+      const previous = input[(i + input.length - 1) % input.length];
+      if (inside(current)) {
+        if (!inside(previous)) out.push(intersect(previous, current));
+        out.push(current);
+      } else if (inside(previous)) {
+        out.push(intersect(previous, current));
+      }
+    }
+    if (out.length === 0) break;
+  }
+  return out;
+}
+
+/** Clip a polyline to the tile square (Liang–Barsky per segment), returning the inside runs. */
+function clipLine(line: XY[], size: number): XY[][] {
+  const runs: XY[][] = [];
+  let run: XY[] = [];
+  for (let i = 1; i < line.length; i++) {
+    const a = line[i - 1];
+    const b = line[i];
+    const dx = b.x - a.x;
+    const dy = b.y - a.y;
+    let t0 = 0;
+    let t1 = 1;
+    let visible = true;
+    for (const [p, q] of [[-dx, a.x], [dx, size - a.x], [-dy, a.y], [dy, size - a.y]]) {
+      if (p === 0) {
+        if (q < 0) visible = false;
+      } else {
+        const t = q / p;
+        if (p < 0) t0 = Math.max(t0, t);
+        else t1 = Math.min(t1, t);
+      }
+    }
+    if (!visible || t0 > t1) {
+      if (run.length > 1) runs.push(run);
+      run = [];
+      continue;
+    }
+    const start = { x: a.x + dx * t0, y: a.y + dy * t0 };
+    const end = { x: a.x + dx * t1, y: a.y + dy * t1 };
+    if (run.length === 0) run.push(start);
+    run.push(end);
+    if (t1 < 1) {
+      if (run.length > 1) runs.push(run);
+      run = [];
+    }
+  }
+  if (run.length > 1) runs.push(run);
+  return runs;
+}
+
+function decodeTile(bytes: Uint8Array, tile: TileId): Feature[] {
+  const vt = new VectorTile(new PbfReader(bytes));
+  const features: Feature[] = [];
+  for (const [layerName, layer] of Object.entries(vt.layers)) {
+    const size = layer.extent;
+    const toLonLat = (p: XY): Position => [
+      tileXToLon(tile.x + p.x / size, tile.z),
+      tileYToLat(tile.y + p.y / size, tile.z),
+    ];
+    for (let i = 0; i < layer.length; i++) {
+      const feature = layer.feature(i);
+      const tags = tagsFor(layerName, feature.properties, feature.type);
+      if (!tags) continue;
+      const geometry = feature.loadGeometry() as XY[][];
+      let geo: Geometry | null = null;
+
+      if (feature.type === 1) {
+        // Points in the tile buffer belong to the neighbouring tile; keeping them would duplicate.
+        const p = geometry[0]?.[0];
+        if (p && p.x >= 0 && p.y >= 0 && p.x < size && p.y < size) geo = { type: 'Point', coordinates: toLonLat(p) };
+      } else if (feature.type === 2) {
+        const runs = geometry.flatMap((line) => clipLine(line, size)).map((run) => run.map(toLonLat));
+        if (runs.length) geo = runs.length === 1 ? { type: 'LineString', coordinates: runs[0] } : { type: 'MultiLineString', coordinates: runs };
+      } else if (feature.type === 3) {
+        let clipped = false;
+        const polygons = classifyRings(geometry as never)
+          .map((rings: XY[][]) =>
+            rings
+              .map((ring) => {
+                const out = clipRing(ring, size);
+                if (out.length !== ring.length) clipped = true;
+                return out;
+              })
+              .filter((ring) => ring.length >= 3)
+              .map((ring) => {
+                const coords = ring.map(toLonLat);
+                coords.push(coords[0]);
+                return coords;
+              }),
+          )
+          .filter((rings: Position[][]) => rings.length > 0);
+        if (polygons.length) {
+          geo = polygons.length === 1 ? { type: 'Polygon', coordinates: polygons[0] } : { type: 'MultiPolygon', coordinates: polygons };
+          // A piece cut at a tile edge belongs to something larger; detail filters must not drop it by size.
+          if (clipped) tags.tile_piece = 'yes';
+        }
+      }
+      if (geo) features.push({ type: 'Feature', properties: tags, geometry: rewindForD3(geo) });
+    }
+  }
+  return features;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Lines cut at tile edges are joined back together (by matching endpoints within the same kind),
+// so rivers can carry one label and dashed paths keep an even rhythm.
+
+/**
+ * Each tile simplifies its own geometry, so the two halves of a line cut at a tile edge end a metre
+ * or so apart rather than at exactly the same point. Only ends lying on a tile edge are joined
+ * (ordinary road junctions are left alone), matching within JOIN_TOLERANCE degrees (about 3 m).
+ */
+const JOIN_TOLERANCE = 3e-5;
+/** How close (in tile units) an end must be to a tile edge to count as a cut. */
+const EDGE_TOLERANCE = 1e-3;
+
+function joinPieces(lines: Position[][], z: number): Position[][] {
+  const onEdge = ([lon, lat]: Position) => {
+    const fx = lonToTileX(lon, z);
+    const fy = latToTileY(lat, z);
+    return Math.abs(fx - Math.round(fx)) < EDGE_TOLERANCE || Math.abs(fy - Math.round(fy)) < EDGE_TOLERANCE;
+  };
+  const cell = (p: Position) => [Math.round(p[0] / 1e-4), Math.round(p[1] / 1e-4)];
+  const endpoints = new Map<string, { line: number; atStart: boolean }[]>();
+  lines.forEach((line, i) => {
+    for (const atStart of [true, false]) {
+      const p = atStart ? line[0] : line[line.length - 1];
+      if (!onEdge(p)) continue;
+      const [cx, cy] = cell(p);
+      const k = `${cx},${cy}`;
+      endpoints.set(k, [...(endpoints.get(k) ?? []), { line: i, atStart }]);
+    }
+  });
+  const used = new Uint8Array(lines.length);
+  const near = (a: Position, b: Position) =>
+    Math.abs(a[0] - b[0]) <= JOIN_TOLERANCE && Math.abs(a[1] - b[1]) <= JOIN_TOLERANCE;
+  /** An unused piece with a cut end near `p`, oriented so that it continues from `p`. */
+  const takeNear = (p: Position): Position[] | null => {
+    if (!onEdge(p)) return null;
+    const [cx, cy] = cell(p);
+    for (let dx = -1; dx <= 1; dx++) {
+      for (let dy = -1; dy <= 1; dy++) {
+        for (const { line, atStart } of endpoints.get(`${cx + dx},${cy + dy}`) ?? []) {
+          if (used[line]) continue;
+          const pts = lines[line];
+          if (!near(atStart ? pts[0] : pts[pts.length - 1], p)) continue;
+          used[line] = 1;
+          return atStart ? pts : [...pts].reverse();
+        }
+      }
+    }
+    return null;
+  };
+
+  const merged: Position[][] = [];
+  for (let i = 0; i < lines.length; i++) {
+    if (used[i]) continue;
+    used[i] = 1;
+    // Grow forwards in place, then collect backward pieces and prepend them once.
+    const line = [...lines[i]];
+    for (let next = takeNear(line[line.length - 1]); next; next = takeNear(line[line.length - 1])) {
+      for (let k = 1; k < next.length; k++) line.push(next[k]);
+    }
+    const before: Position[] = [];
+    for (let prev = takeNear(before.length ? before[0] : line[0]); prev; prev = takeNear(before[0])) {
+      // `prev` runs away from the current start; reversed, it leads into it.
+      const lead = [...prev].reverse();
+      lead.pop();
+      before.unshift(...lead);
+    }
+    merged.push(before.length ? before.concat(line) : line);
+  }
+  return merged;
+}
+
+function stitchLines(features: Feature[], z: number): Feature[] {
+  const out: Feature[] = [];
+  const groups = new Map<string, Position[][]>();
+  const props = new Map<string, Props>();
+  for (const f of features) {
+    const g = f.geometry;
+    if (g.type !== 'LineString' && g.type !== 'MultiLineString') {
+      out.push(f);
+      continue;
+    }
+    const p = f.properties as Props;
+    const key = JSON.stringify(p);
+    props.set(key, p);
+    const list = groups.get(key) ?? [];
+    if (g.type === 'LineString') list.push(g.coordinates);
+    else list.push(...g.coordinates);
+    groups.set(key, list);
+  }
+
+  for (const [key, lines] of groups) {
+    const merged = joinPieces(lines, z);
+    const p = props.get(key)!;
+    for (const line of merged) out.push({ type: 'Feature', properties: p, geometry: { type: 'LineString', coordinates: line } });
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Shape filtering and d3 winding
+
+const KM_PER_DEG_LAT = 110.574;
+const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
+
+function geometryBounds(geometry: Geometry): [number, number, number, number] | null {
+  let w = Infinity;
+  let s = Infinity;
+  let e = -Infinity;
+  let n = -Infinity;
+  const visit = ([lon, lat]: Position) => {
+    if (lon < w) w = lon;
+    if (lon > e) e = lon;
+    if (lat < s) s = lat;
+    if (lat > n) n = lat;
+  };
+  switch (geometry.type) {
+    case 'Point':
+      visit(geometry.coordinates);
+      break;
+    case 'LineString':
+      geometry.coordinates.forEach(visit);
+      break;
+    case 'MultiLineString':
+    case 'Polygon':
+      geometry.coordinates.forEach((l) => l.forEach(visit));
+      break;
+    case 'MultiPolygon':
+      geometry.coordinates.forEach((poly) => poly.forEach((r) => r.forEach(visit)));
+      break;
+    default:
+      return null;
+  }
+  return Number.isFinite(w) ? [w, s, e, n] : null;
+}
+
+/** Keep features that touch the map's circle or rectangle. */
+function keepInside(features: Feature[], centre: Coordinates, shape: MapShape): Feature[] {
+  const { halfW, halfH } = halfExtentsKm(shape);
+  const kmPerDegLon = 111.32 * Math.cos((centre.lat * Math.PI) / 180);
+  return features.filter((f) => {
+    const box = geometryBounds(f.geometry);
+    if (!box) return false;
+    const dx = (clamp(centre.lon, box[0], box[2]) - centre.lon) * kmPerDegLon;
+    const dy = (clamp(centre.lat, box[1], box[3]) - centre.lat) * KM_PER_DEG_LAT;
+    return shape.kind === 'circle' ? Math.hypot(dx, dy) <= halfW : Math.abs(dx) <= halfW && Math.abs(dy) <= halfH;
+  });
+}
+
+function planarArea(ring: Position[]): number {
+  let sum = 0;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    sum += (ring[j][0] - ring[i][0]) * (ring[j][1] + ring[i][1]);
+  }
+  return sum / 2;
+}
+
+/**
+ * d3-geo treats polygons spherically: exterior rings must be clockwise and holes counter-clockwise,
+ * otherwise a small lake is read as "the whole world except this lake".
+ */
+function rewindPolygon(rings: Position[][]): Position[][] {
+  return rings.map((ring, index) => {
+    const ccw = planarArea(ring) > 0;
+    const wantCcw = index > 0;
+    return ccw === wantCcw ? ring : [...ring].reverse();
+  });
+}
+
+function rewindForD3(geometry: Geometry): Geometry {
+  if (geometry.type === 'Polygon') return { ...geometry, coordinates: rewindPolygon(geometry.coordinates) };
+  if (geometry.type === 'MultiPolygon') return { ...geometry, coordinates: geometry.coordinates.map(rewindPolygon) };
+  return geometry;
+}
+
+/** Tile grid helpers for the renderer: tile edges are straight lines in Web Mercator. */
+export const tileMath = { lonToTileX, latToTileY, tileXToLon, tileYToLat };

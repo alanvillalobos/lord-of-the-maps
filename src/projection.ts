@@ -1,6 +1,7 @@
 import { type GeoPath, type GeoProjection, geoMercator, geoPath } from 'd3-geo';
 import type { Polygon } from 'geojson';
-import { GRID_SIZE, MAP_INSET, type MapData, canvasSize, halfExtentsKm } from './model';
+import { MAP_INSET, type MapData, canvasSize, halfExtentsKm } from './model';
+import { tileMath } from './tiles';
 
 export type Point = [number, number];
 
@@ -19,8 +20,11 @@ export type MapProjection = {
   frame: { x0: number; y0: number; x1: number; y1: number };
   pxPerKm: number;
   project(lon: number, lat: number): Point;
-  /** Convert terrain-grid coordinates (0…256, row 0 = north) into SVG pixels. */
-  gridToSvg(gx: number, gy: number): Point;
+  /**
+   * Whether an SVG point lies on a vector-tile edge, where shapes were cut. Tile edges are evenly
+   * spaced straight lines in Web Mercator, so outlines can skip these artificial seams.
+   */
+  onTileEdge(x: number, y: number, tolerance?: number): boolean;
   /** Whether a point lies inside the map area, at least `margin` px from its edge. */
   inside(x: number, y: number, margin?: number): boolean;
 };
@@ -57,8 +61,16 @@ export function createProjection(data: MapData): MapProjection {
   const isCircle = request.shape.kind === 'circle';
   const radius = isCircle ? halfWidthPx : Math.min(x1 - x0, y1 - y0) / 2;
 
-  const lonSpan = b.east - b.west;
-  const latSpan = b.north - b.south;
+  // Two adjacent tile corners give the grid origin and spacing in SVG pixels.
+  const z = data.tileZoom;
+  const tx = Math.floor(tileMath.lonToTileX(b.west, z));
+  const ty = Math.floor(tileMath.latToTileY(b.north, z));
+  const [gx0, gy0] = project(tileMath.tileXToLon(tx, z), tileMath.tileYToLat(ty, z));
+  const [gx1, gy1] = project(tileMath.tileXToLon(tx + 1, z), tileMath.tileYToLat(ty + 1, z));
+  const nearGrid = (v: number, origin: number, step: number, tol: number) => {
+    const r = (v - origin) / step;
+    return Math.abs(r - Math.round(r)) * Math.abs(step) <= tol;
+  };
 
   return {
     projection,
@@ -71,7 +83,7 @@ export function createProjection(data: MapData): MapProjection {
     frame,
     pxPerKm: halfWidthPx / halfW,
     project,
-    gridToSvg: (gx, gy) => project(b.west + (gx / GRID_SIZE) * lonSpan, b.north - (gy / GRID_SIZE) * latSpan),
+    onTileEdge: (x, y, tol = 0.6) => nearGrid(x, gx0, gx1 - gx0, tol) || nearGrid(y, gy0, gy1 - gy0, tol),
     inside: isCircle
       ? (x, y, margin = 0) => Math.hypot(x - centre[0], y - centre[1]) <= radius - margin
       : (x, y, margin = 0) => x >= x0 + margin && x <= x1 - margin && y >= y0 + margin && y <= y1 - margin,

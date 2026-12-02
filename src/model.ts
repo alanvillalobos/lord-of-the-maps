@@ -19,25 +19,16 @@ export type Bounds = {
   east: number;
 };
 
-export type TerrainGrid = {
-  width: 256;
-  height: 256;
-  elevations: Float32Array;
-  bounds: Bounds;
-};
-
 export type MapData = {
   request: MapRequest;
   bounds: Bounds;
   features: FeatureCollection;
-  terrain: TerrainGrid;
-  /** OSM has coastline inside the bounds. Absent in bundles cached before it was stored here. */
-  hasCoastline?: boolean;
+  /** Zoom of the vector tiles the features came from; tile edges are where shapes were cut. */
+  tileZoom: number;
 };
 
 export const CANVAS_SIZE = 2048;
 export const MAP_INSET = 72;
-export const GRID_SIZE = 256;
 /**
  * Everything the user sees is in miles; geometry is computed in kilometres. Limits are in miles
  * and stay inside the plan's metric caps (radius ≤ 25 km, so 15 mi ≈ 24.1 km).
@@ -94,15 +85,14 @@ export const PALETTE = {
 } as const;
 
 export const ATTRIBUTION =
-  'Map data © OpenStreetMap contributors (ODbL) · Elevation: Mapzen/AWS Open Data';
+  'Map data © OpenStreetMap contributors (ODbL) · © OpenMapTiles · Tiles by OpenStreetMap US and OpenFreeMap';
 
 export type ErrorCode =
   | 'address-not-found'
   | 'invalid-input'
   | 'outside-range'
   | 'geocode-rejected'
-  | 'overpass-failed'
-  | 'terrain-failed'
+  | 'tiles-failed'
   | 'render-failed'
   | 'export-failed';
 
@@ -113,9 +103,8 @@ export const ERROR_MESSAGES: Record<ErrorCode, string> = {
   'outside-range':
     'That area is outside the supported range. Maps must lie between 85° north and 85° south and must not cross the 180° meridian.',
   'geocode-rejected': 'The address service refused the request. Wait a moment and try again, or enter coordinates.',
-  'overpass-failed':
-    'Every OpenStreetMap feature server is busy or not responding right now. Please try again in a few minutes, or use a smaller area.',
-  'terrain-failed': 'The elevation tiles could not be downloaded. Check your connection and try again.',
+  'tiles-failed':
+    'The map tiles could not be downloaded from OpenStreetMap US or OpenFreeMap. Check your connection and try again.',
   'render-failed': 'Your browser ran out of memory or could not complete a drawing operation. Try a smaller radius.',
   'export-failed': 'The map could not be exported. Try again, or use the other export format.',
 };

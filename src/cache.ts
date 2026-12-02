@@ -1,4 +1,4 @@
-import { del, get, set } from 'idb-keyval';
+import { del, get, keys, set } from 'idb-keyval';
 import type { FormValues } from './input';
 
 type CacheRecord<T> = {
@@ -33,6 +33,17 @@ export async function cacheSet<T>(key: string, value: T, ttlMs: number): Promise
     await set(key, record);
   } catch {
     // A full or unavailable IndexedDB should never stop map generation.
+  }
+}
+
+/** Remove map bundles cached by older versions (Overpass + elevation data), which are never read again. */
+export async function removeLegacyBundles(): Promise<void> {
+  try {
+    for (const key of await keys()) {
+      if (typeof key === 'string' && key.startsWith('map:') && !key.startsWith('map:v2:')) await del(key);
+    }
+  } catch {
+    // Ignore: this only frees space.
   }
 }
 
