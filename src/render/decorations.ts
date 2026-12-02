@@ -1,21 +1,40 @@
-import { ATTRIBUTION, CANVAS_SIZE, PALETTE } from '../model';
+import { ATTRIBUTION, PALETTE, describeShape } from '../model';
 import type { Point } from '../projection';
 import type { RenderContext } from './context';
 import { type Box, el, n, polyline } from './dom';
 
-const MAX_TITLE_WIDTH = 1380;
 const TITLE_Y = 64;
 
 export type TitleLayout = { text: string; size: number; width: number; box: Box };
 
-function formatRadius(km: number): string {
-  return String(Number(km.toFixed(2)));
+/** Where the compass and scale bar sit; shared by drawing and by the label/symbol reservations. */
+function layout(ctx: RenderContext) {
+  const { width: W, height: H, pxPerKm } = ctx.proj;
+  const options = [0.25, 0.5, 1, 2, 3, 5, 10, 15, 20, 25];
+  const maxPx = Math.min(340, W * 0.28);
+  const scaleKm = options.filter((k) => k * pxPerKm <= maxPx).pop() ?? options[0];
+  return {
+    compass: { cx: W - 182, cy: H - 186, R: 112 },
+    scale: { x0: 118, y: H - 110, km: scaleKm, total: scaleKm * pxPerKm },
+  };
 }
 
-/** Fit "{place} — {radius} km realm" inside the banner, shrinking then shortening the place name. */
+/** Areas that labels and symbols leave free for the compass and scale bar. */
+export function decorationBoxes(ctx: RenderContext): Box[] {
+  const { compass, scale } = layout(ctx);
+  const { width: W, height: H } = ctx.proj;
+  return [
+    { x0: compass.cx - compass.R - 16, y0: compass.cy - compass.R - 52, x1: W, y1: H },
+    { x0: 0, y0: scale.y - 60, x1: scale.x0 + scale.total + 50, y1: H },
+  ];
+}
+
+/** Fit "{place} — {size} realm" inside the banner, shrinking then shortening the place name. */
 export function layoutTitle(ctx: RenderContext): TitleLayout {
   const { request } = ctx.data;
-  const suffix = ` — ${formatRadius(request.radiusKm)} km realm`;
+  const MAX_TITLE_WIDTH = Math.min(1380, ctx.proj.width - 320);
+  const cxTitle = ctx.proj.width / 2;
+  const suffix = ` — ${describeShape(request.shape)} realm`;
   let parts = request.displayName.split(',').map((s) => s.trim()).filter(Boolean);
   let size = 40;
   const measure = (t: string) => ctx.measure(t, size, false, 1);
@@ -40,12 +59,12 @@ export function layoutTitle(ctx: RenderContext): TitleLayout {
     text,
     size,
     width,
-    box: { x0: CANVAS_SIZE / 2 - half - 70, y0: 20, x1: CANVAS_SIZE / 2 + half + 70, y1: TITLE_Y + 48 },
+    box: { x0: cxTitle - half - 70, y0: 20, x1: cxTitle + half + 70, y1: TITLE_Y + 48 },
   };
 }
 
-function drawTitle(layer: SVGGElement, title: TitleLayout): void {
-  const cx = CANVAS_SIZE / 2;
+function drawTitle(ctx: RenderContext, layer: SVGGElement, title: TitleLayout): void {
+  const cx = ctx.proj.width / 2;
   const half = title.width / 2 + 56;
   const x0 = cx - half;
   const x1 = cx + half;
@@ -93,23 +112,58 @@ function drawTitle(layer: SVGGElement, title: TitleLayout): void {
 
 function drawBorder(ctx: RenderContext, layer: SVGGElement): void {
   const noise = ctx.random.fork('border').noise;
+  const { width: W, height: H } = ctx.proj;
   const frame = (inset: number, salt: number): string => {
     const lo = inset;
-    const hi = CANVAS_SIZE - inset;
+    const right = W - inset;
+    const bottom = H - inset;
     const pts: Point[] = [];
     const step = 16;
     const jitter = (x: number, y: number) => noise(x * 0.01 + salt, y * 0.01 - salt) * 1.4;
-    for (let x = lo; x < hi; x += step) pts.push([x, lo + jitter(x, lo)]);
-    for (let y = lo; y < hi; y += step) pts.push([hi + jitter(hi, y), y]);
-    for (let x = hi; x > lo; x -= step) pts.push([x, hi + jitter(x, hi)]);
-    for (let y = hi; y > lo; y -= step) pts.push([lo + jitter(lo, y), y]);
+    for (let x = lo; x < right; x += step) pts.push([x, lo + jitter(x, lo)]);
+    for (let y = lo; y < bottom; y += step) pts.push([right + jitter(right, y), y]);
+    for (let x = right; x > lo; x -= step) pts.push([x, bottom + jitter(x, bottom)]);
+    for (let y = bottom; y > lo; y -= step) pts.push([lo + jitter(lo, y), y]);
     return polyline(pts, true);
   };
   el('path', { d: frame(12, 3), fill: 'none', stroke: PALETTE.ink, 'stroke-width': 3.2, 'stroke-linejoin': 'round' }, layer);
   el('path', { d: frame(22, 11), fill: 'none', stroke: PALETTE.ink, 'stroke-width': 1.2, 'stroke-linejoin': 'round' }, layer);
 }
 
+/** Rectangular maps: a double neatline with alternating graduations, like an engraved survey sheet. */
+function drawNeatline(ctx: RenderContext, layer: SVGGElement): void {
+  const { x0, y0, x1, y1 } = ctx.proj.frame;
+  const gap = 8;
+  el('rect', { x: n(x0), y: n(y0), width: n(x1 - x0), height: n(y1 - y0), fill: 'none', stroke: PALETTE.ink, 'stroke-width': 2.6 }, layer);
+  el('rect', {
+    x: n(x0 - gap), y: n(y0 - gap), width: n(x1 - x0 + 2 * gap), height: n(y1 - y0 + 2 * gap),
+    fill: 'none', stroke: PALETTE.ink, 'stroke-width': 1.1,
+  }, layer);
+  // Fill every other graduation between the two lines, measured in whole kilometres where possible.
+  const step = Math.max(24, ctx.proj.pxPerKm);
+  let d = '';
+  const horizontal = (y: number) => {
+    for (let x = x0, i = 0; x < x1; x += step, i++) {
+      if (i % 2 === 0) d += `M${n(x)},${n(y)}h${n(Math.min(step, x1 - x))}v${gap}h${n(-Math.min(step, x1 - x))}Z`;
+    }
+  };
+  const vertical = (x: number) => {
+    for (let y = y0, i = 0; y < y1; y += step, i++) {
+      if (i % 2 === 0) d += `M${n(x)},${n(y)}v${n(Math.min(step, y1 - y))}h${gap}v${n(-Math.min(step, y1 - y))}Z`;
+    }
+  };
+  horizontal(y0 - gap);
+  horizontal(y1);
+  vertical(x0 - gap);
+  vertical(x1);
+  el('path', { d, fill: PALETTE.ink }, layer);
+}
+
 function drawRim(ctx: RenderContext, layer: SVGGElement): void {
+  if (ctx.proj.shape === 'rect') {
+    drawNeatline(ctx, layer);
+    return;
+  }
   const [cx, cy] = ctx.proj.centre;
   const r = ctx.proj.radius;
   el('circle', { cx: n(cx), cy: n(cy), r: n(r), fill: 'none', stroke: PALETTE.ink, 'stroke-width': 2.6 }, layer);
@@ -124,12 +178,14 @@ function drawRim(ctx: RenderContext, layer: SVGGElement): void {
 }
 
 function drawScaleBar(ctx: RenderContext, layer: SVGGElement): void {
-  const options = [0.25, 0.5, 1, 2, 3, 5, 10, 15, 20];
-  const maxPx = 340;
-  const km = options.filter((k) => k * ctx.proj.pxPerKm <= maxPx).pop() ?? options[0];
-  const total = km * ctx.proj.pxPerKm;
-  const x0 = 118;
-  const y = 1938;
+  const { x0, y, km, total } = layout(ctx).scale;
+  if (ctx.proj.shape === 'rect') {
+    // Over the map, the scale needs its own parchment cartouche.
+    el('rect', {
+      x: n(x0 - 26), y: n(y - 46), width: n(total + 64), height: 96, rx: 4,
+      fill: PALETTE.parchment, 'fill-opacity': 0.88, stroke: PALETTE.ink, 'stroke-width': 1.2,
+    }, layer);
+  }
   const segments = 4;
   const seg = total / segments;
   for (let i = 0; i < segments; i++) {
@@ -155,10 +211,8 @@ function drawScaleBar(ctx: RenderContext, layer: SVGGElement): void {
   caption.textContent = 'Scale of Kilometres';
 }
 
-function drawCompass(layer: SVGGElement): void {
-  const cx = 1866;
-  const cy = 1862;
-  const R = 112;
+function drawCompass(ctx: RenderContext, layer: SVGGElement): void {
+  const { cx, cy, R } = layout(ctx).compass;
   const g = el('g', {}, layer);
 
   el('circle', { cx, cy, r: n(R * 0.74), fill: PALETTE.parchment, 'fill-opacity': 0.6, stroke: PALETTE.ink, 'stroke-width': 1.6 }, g);
@@ -193,11 +247,11 @@ export function drawDecorations(ctx: RenderContext, layer: SVGGElement, title: T
   drawRim(ctx, layer);
   drawBorder(ctx, layer);
   drawScaleBar(ctx, layer);
-  drawCompass(layer);
-  drawTitle(layer, title);
+  drawCompass(ctx, layer);
+  drawTitle(ctx, layer, title);
   const attribution = el('text', {
-    x: CANVAS_SIZE / 2,
-    y: CANVAS_SIZE - 38,
+    x: n(ctx.proj.width / 2),
+    y: ctx.proj.height - 38,
     'font-size': 16,
     'text-anchor': 'middle',
     fill: PALETTE.inkSoft,

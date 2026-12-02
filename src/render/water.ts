@@ -1,5 +1,5 @@
 import type { FeatureCollection, Geometry, Position } from 'geojson';
-import { CANVAS_SIZE, PALETTE } from '../model';
+import { PALETTE } from '../model';
 import type { OsmFeature } from '../osm';
 import type { Point } from '../projection';
 import type { RenderContext } from './context';
@@ -51,7 +51,7 @@ function rippleLines(ctx: RenderContext, ring: Point[], isHole: boolean, offset:
   for (let i = 0; i <= count; i++) {
     const idx = i % count;
     const [x, y] = pts[idx];
-    const offCanvas = x < -20 || y < -20 || x > CANVAS_SIZE + 20 || y > CANVAS_SIZE + 20;
+    const offCanvas = x < -20 || y < -20 || x > ctx.proj.width + 20 || y > ctx.proj.height + 20;
     const gap = offCanvas || noise(x * 0.011 + offset, y * 0.011) > 0.55;
     if (gap) {
       if (current.length > 2) lines.push(current);
@@ -130,14 +130,17 @@ export function drawWaterways(ctx: RenderContext, layer: SVGGElement): void {
   }
 }
 
-/** Water shapes that symbols must avoid. */
+/**
+ * Water shapes that symbols must avoid. Streams are left out: in hill country they are dense enough
+ * at map scale to exclude nearly every mountain, and engraved relief conventionally sits over them.
+ */
 export function waterMaskPaths(ctx: RenderContext, sea: PolygonRings[]) {
   const paths: { d: string; fill?: boolean; strokeWidth?: number }[] = [];
   if (sea.length) paths.push({ d: ringsToPath(sea), fill: true, strokeWidth: 4 });
   if (ctx.osm.waterAreas.length) {
     paths.push({ d: ctx.proj.path(collection(ctx.osm.waterAreas)) ?? '', fill: true, strokeWidth: 4 });
   }
-  for (const kind of ['river', 'canal', 'stream'] as const) {
+  for (const kind of ['river', 'canal'] as const) {
     const features = ctx.osm.waterways[kind];
     if (features.length) {
       paths.push({ d: ctx.proj.path(collection(features)) ?? '', strokeWidth: WATERWAY_STYLE[kind].under + 6 });

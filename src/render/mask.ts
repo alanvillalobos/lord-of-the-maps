@@ -1,19 +1,26 @@
-import { CANVAS_SIZE, MapError } from '../model';
+import { MapError } from '../model';
 import type { Box } from './dom';
 
 const SCALE = 0.25;
-const SIZE = CANVAS_SIZE * SCALE;
 
-/** A coarse (4 px per cell) occupancy bitmap of the 2048 px canvas, used for symbol collision. */
+/** A coarse (4 px per cell) occupancy bitmap of the canvas, used for symbol collision. */
 export class Mask {
-  readonly data = new Uint8Array(SIZE * SIZE);
+  private readonly w: number;
+  private readonly h: number;
+  readonly data: Uint8Array;
+
+  constructor(width: number, height: number) {
+    this.w = Math.ceil(width * SCALE);
+    this.h = Math.ceil(height * SCALE);
+    this.data = new Uint8Array(this.w * this.h);
+  }
 
   /** Rasterize SVG path data with the canvas, then OR the result into the mask. */
   paint(paths: { d: string; fill?: boolean; strokeWidth?: number }[]): void {
     if (paths.length === 0) return;
     let pixels: Uint8ClampedArray;
     try {
-      const canvas = new OffscreenCanvas(SIZE, SIZE);
+      const canvas = new OffscreenCanvas(this.w, this.h);
       const ctx = canvas.getContext('2d', { willReadFrequently: true });
       if (!ctx) throw new Error('2D canvas unavailable');
       ctx.scale(SCALE, SCALE);
@@ -30,7 +37,7 @@ export class Mask {
           ctx.stroke(path);
         }
       }
-      pixels = ctx.getImageData(0, 0, SIZE, SIZE).data;
+      pixels = ctx.getImageData(0, 0, this.w, this.h).data;
     } catch (cause) {
       throw new MapError('render-failed', 'Mask rasterization failed', { cause });
     }
@@ -39,13 +46,13 @@ export class Mask {
 
   addBox(box: Box): void {
     const [x0, y0, x1, y1] = this.cells(box);
-    for (let y = y0; y <= y1; y++) this.data.fill(1, y * SIZE + x0, y * SIZE + x1 + 1);
+    for (let y = y0; y <= y1; y++) this.data.fill(1, y * this.w + x0, y * this.w + x1 + 1);
   }
 
   hitsBox(box: Box): boolean {
     const [x0, y0, x1, y1] = this.cells(box);
     for (let y = y0; y <= y1; y++) {
-      for (let x = x0; x <= x1; x++) if (this.data[y * SIZE + x]) return true;
+      for (let x = x0; x <= x1; x++) if (this.data[y * this.w + x]) return true;
     }
     return false;
   }
@@ -53,13 +60,14 @@ export class Mask {
   at(x: number, y: number): boolean {
     const cx = Math.floor(x * SCALE);
     const cy = Math.floor(y * SCALE);
-    if (cx < 0 || cy < 0 || cx >= SIZE || cy >= SIZE) return true;
-    return this.data[cy * SIZE + cx] === 1;
+    if (cx < 0 || cy < 0 || cx >= this.w || cy >= this.h) return true;
+    return this.data[cy * this.w + cx] === 1;
   }
 
   private cells(box: Box): [number, number, number, number] {
-    const clampCell = (v: number) => Math.min(SIZE - 1, Math.max(0, Math.floor(v * SCALE)));
-    return [clampCell(box.x0), clampCell(box.y0), clampCell(box.x1), clampCell(box.y1)];
+    const cx = (v: number) => Math.min(this.w - 1, Math.max(0, Math.floor(v * SCALE)));
+    const cy = (v: number) => Math.min(this.h - 1, Math.max(0, Math.floor(v * SCALE)));
+    return [cx(box.x0), cy(box.y0), cx(box.x1), cy(box.y1)];
   }
 }
 

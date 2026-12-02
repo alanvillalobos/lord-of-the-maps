@@ -1,14 +1,23 @@
 import type { Feature, Point as GeoPoint, Position } from 'geojson';
-import { CANVAS_SIZE, PALETTE } from '../model';
+import { MAX_LABELS } from '../detail';
+import { PALETTE } from '../model';
 import type { OsmFeature } from '../osm';
-import type { Point } from '../projection';
+import type { MapProjection, Point } from '../projection';
 import type { RenderContext } from './context';
 import { type Box, boxesOverlap, el, length, n, pointAlong } from './dom';
 import { type SettlementMark, markBox } from './settlements';
 
-const MAX_LABELS = 80;
-/** Labels must sit inside the inner rectangular border. */
-export const LABEL_FRAME: Box = { x0: 34, y0: 34, x1: CANVAS_SIZE - 34, y1: CANVAS_SIZE - 34 };
+/**
+ * Circle maps: labels may spill into the margin up to the inner border, so names near the rim stay
+ * readable. Rectangular maps: labels stay inside the neatline.
+ */
+export function labelFrame(proj: MapProjection): Box {
+  if (proj.shape === 'rect') {
+    const f = proj.frame;
+    return { x0: f.x0 + 4, y0: f.y0 + 4, x1: f.x1 - 4, y1: f.y1 - 4 };
+  }
+  return { x0: 34, y0: 34, x1: proj.width - 34, y1: proj.height - 34 };
+}
 
 type Style = { size: number; italic: boolean; spacing: number; fill: string; upper?: boolean };
 
@@ -44,7 +53,7 @@ function longestLine(features: OsmFeature[], ctx: RenderContext): Point[] {
       f.geometry.type === 'LineString' ? [f.geometry.coordinates] : f.geometry.type === 'MultiLineString' ? f.geometry.coordinates : [];
     for (const part of parts) {
       // Only the part of the line inside the map circle is useful for a label.
-      const pts = part.map(([lon, lat]) => ctx.proj.project(lon, lat)).filter(([x, y]) => ctx.proj.insideCircle(x, y, 20));
+      const pts = part.map(([lon, lat]) => ctx.proj.project(lon, lat)).filter(([x, y]) => ctx.proj.inside(x, y, 20));
       const len = length(pts);
       if (len > bestLength) {
         best = pts;
@@ -74,7 +83,7 @@ function buildCandidates(ctx: RenderContext, marks: SettlementMark[]): Candidate
   const area = (f: Feature) => proj.path.area(f);
   const centroidInside = (f: Feature): [number, number] | null => {
     const [x, y] = proj.path.centroid(f);
-    return Number.isFinite(x) && proj.insideCircle(x, y, 24) ? [x, y] : null;
+    return Number.isFinite(x) && proj.inside(x, y, 24) ? [x, y] : null;
   };
 
   for (const f of ctx.osm.waterAreas) {
@@ -119,7 +128,7 @@ function buildCandidates(ctx: RenderContext, marks: SettlementMark[]): Candidate
     if (!name) continue;
     const [lon, lat] = (f.geometry as GeoPoint).coordinates;
     const [x, y] = proj.project(lon, lat);
-    if (!proj.insideCircle(x, y, 10)) continue;
+    if (!proj.inside(x, y, 10)) continue;
     out.push({
       text: name,
       rank: 4,
@@ -212,7 +221,7 @@ function attempts(c: Candidate, w: number, ctx: RenderContext): Attempt[] {
     const offset = size * 0.75 * side;
     const cx = mid[0] - Math.sin(angle) * offset;
     const cy = mid[1] + Math.cos(angle) * offset;
-    if (!ctx.proj.insideCircle(cx, cy, w / 2)) continue;
+    if (!ctx.proj.inside(cx, cy, w / 2)) continue;
 
     // Axis-aligned bounds of the rotated label rectangle.
     const hw = w / 2;
@@ -243,15 +252,17 @@ export function placeLabels(ctx: RenderContext, marks: SettlementMark[], reserve
   const placedBoxes: Box[] = [...reserved];
   const markBoxes = marks.map(markBox);
   const usedText = new Set<string>();
+  const frame = labelFrame(ctx.proj);
+  const maxLabels = MAX_LABELS[ctx.detail.labels];
 
   for (const c of buildCandidates(ctx, marks)) {
-    if (placed.length >= MAX_LABELS) break;
+    if (placed.length >= maxLabels) break;
     const text = c.style.upper ? c.text.toLocaleUpperCase() : c.text;
     if (usedText.has(text)) continue;
     const w = ctx.measure(text, c.style.size, c.style.italic, c.style.spacing);
     for (const attempt of attempts(c, w, ctx)) {
       const box = { x0: attempt.box.x0 - 2, y0: attempt.box.y0 - 1, x1: attempt.box.x1 + 2, y1: attempt.box.y1 + 1 };
-      if (!inside(box, LABEL_FRAME)) continue;
+      if (!inside(box, frame)) continue;
       if (placedBoxes.some((b) => boxesOverlap(b, box))) continue;
       if (markBoxes.some((b) => boxesOverlap(b, box))) continue;
       placed.push({ text, x: attempt.x, y: attempt.y, style: c.style, rotation: attempt.rotation });

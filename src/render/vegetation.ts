@@ -1,5 +1,6 @@
 import type { FeatureCollection } from 'geojson';
-import { CANVAS_SIZE, PALETTE } from '../model';
+import { TREE_SPACING } from '../detail';
+import { PALETTE } from '../model';
 import type { OpenLandKind, OsmFeature } from '../osm';
 import type { RenderContext } from './context';
 import { el, n } from './dom';
@@ -63,10 +64,17 @@ export function drawForestWash(ctx: RenderContext, layer: SVGGElement): string {
 }
 
 /** Bridson Poisson-disc sampling over the canvas. */
-function poissonDisc(radius: number, rng: () => number, accept: (x: number, y: number) => boolean): [number, number][] {
+function poissonDisc(
+  width: number,
+  height: number,
+  radius: number,
+  rng: () => number,
+  accept: (x: number, y: number) => boolean,
+): [number, number][] {
   const cell = radius / Math.SQRT2;
-  const cols = Math.ceil(CANVAS_SIZE / cell);
-  const grid = new Int32Array(cols * cols).fill(-1);
+  const cols = Math.ceil(width / cell);
+  const rows = Math.ceil(height / cell);
+  const grid = new Int32Array(cols * rows).fill(-1);
   const points: [number, number][] = [];
   const active: number[] = [];
   const out: [number, number][] = [];
@@ -80,7 +88,7 @@ function poissonDisc(radius: number, rng: () => number, accept: (x: number, y: n
   const far = (x: number, y: number) => {
     const gx = Math.floor(x / cell);
     const gy = Math.floor(y / cell);
-    for (let j = Math.max(0, gy - 2); j <= Math.min(cols - 1, gy + 2); j++) {
+    for (let j = Math.max(0, gy - 2); j <= Math.min(rows - 1, gy + 2); j++) {
       for (let i = Math.max(0, gx - 2); i <= Math.min(cols - 1, gx + 2); i++) {
         const k = grid[j * cols + i];
         if (k >= 0 && Math.hypot(points[k][0] - x, points[k][1] - y) < radius) return false;
@@ -89,7 +97,7 @@ function poissonDisc(radius: number, rng: () => number, accept: (x: number, y: n
     return true;
   };
 
-  insert(CANVAS_SIZE / 2, CANVAS_SIZE / 2);
+  insert(width / 2, height / 2);
   while (active.length) {
     const ai = Math.floor(rng() * active.length);
     const [px, py] = points[active[ai]];
@@ -99,7 +107,7 @@ function poissonDisc(radius: number, rng: () => number, accept: (x: number, y: n
       const dist = radius * (1 + rng());
       const x = px + Math.cos(angle) * dist;
       const y = py + Math.sin(angle) * dist;
-      if (x < 0 || y < 0 || x >= CANVAS_SIZE || y >= CANVAS_SIZE || !far(x, y)) continue;
+      if (x < 0 || y < 0 || x >= width || y >= height || !far(x, y)) continue;
       insert(x, y);
       found = true;
       break;
@@ -133,10 +141,11 @@ function conifer(x: number, y: number, s: number, rot: number): string {
     `M${p(0, h * 0.32)}L${p(0, h * 0.5)}`;
 }
 
-/** Layer 10: compact tree symbols, Poisson-sampled at 18 px and clipped to their forests. */
+/** Layer 10: compact tree symbols, Poisson-sampled (18 px at full detail) and clipped to their forests. */
 export function drawTrees(ctx: RenderContext, layer: SVGGElement, forestPath: string): void {
-  if (!forestPath) return;
-  const forestMask = new Mask();
+  const spacing = TREE_SPACING[ctx.detail.vegetation];
+  if (!forestPath || spacing === null) return;
+  const forestMask = new Mask(ctx.proj.width, ctx.proj.height);
   forestMask.paint([{ d: forestPath, fill: true }]);
 
   const clipId = ctx.id('forest-clip');
@@ -146,8 +155,8 @@ export function drawTrees(ctx: RenderContext, layer: SVGGElement, forestPath: st
 
   const { rng } = ctx.random.fork('trees');
   const noise = ctx.random.noise;
-  const points = poissonDisc(18, rng, (x, y) =>
-    forestMask.at(x, y) && ctx.proj.insideCircle(x, y, 4) && !ctx.blocked.hitsBox({ x0: x - 5, y0: y - 6, x1: x + 5, y1: y + 6 }),
+  const points = poissonDisc(ctx.proj.width, ctx.proj.height, spacing, rng, (x, y) =>
+    forestMask.at(x, y) && ctx.proj.inside(x, y, 4) && !ctx.blocked.hitsBox({ x0: x - 5, y0: y - 6, x1: x + 5, y1: y + 6 }),
   );
   points.sort((a, b) => a[1] - b[1] || a[0] - b[0]);
 

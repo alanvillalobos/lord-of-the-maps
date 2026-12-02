@@ -34,7 +34,7 @@ export function placeSettlements(ctx: RenderContext): SettlementMark[] {
     } else {
       [x, y] = ctx.proj.path.centroid(place.feature);
     }
-    if (!Number.isFinite(x) || !Number.isFinite(y) || !ctx.proj.insideCircle(x, y, 6)) continue;
+    if (!Number.isFinite(x) || !Number.isFinite(y) || !ctx.proj.inside(x, y, 6)) continue;
     const mark = { place, x, y, radius: MARK_RADIUS[place.rank] };
     marks.push(mark);
     ctx.blocked.addBox(markBox(mark));

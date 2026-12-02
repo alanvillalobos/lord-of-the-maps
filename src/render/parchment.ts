@@ -1,4 +1,4 @@
-import { CANVAS_SIZE, PALETTE } from '../model';
+import { PALETTE } from '../model';
 import type { RenderContext } from './context';
 import { el } from './dom';
 
@@ -31,7 +31,7 @@ export function drawParchment(ctx: RenderContext, layer: SVGGElement): void {
   el('stop', { offset: '88%', 'stop-color': PALETTE.parchmentShadow, 'stop-opacity': 0.55 }, vignette);
   el('stop', { offset: '100%', 'stop-color': PALETTE.inkSoft, 'stop-opacity': 0.55 }, vignette);
 
-  const full = { x: 0, y: 0, width: CANVAS_SIZE, height: CANVAS_SIZE };
+  const full = { x: 0, y: 0, width: ctx.proj.width, height: ctx.proj.height };
   el('rect', { ...full, fill: PALETTE.parchment }, layer);
   el('rect', { ...full, fill: '#fff', filter: `url(#${stainId})`, opacity: 0.55 }, layer);
   el('rect', { ...full, fill: '#fff', filter: `url(#${textureId})`, opacity: 0.16 }, layer);

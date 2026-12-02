@@ -1,34 +1,54 @@
+import { DETAIL_KEYS, type Detail, type DetailKey, MAX_DETAIL, toLevel } from './detail';
 import {
   type Bounds,
   type Coordinates,
   DEFAULT_RADIUS_KM,
   MAX_ABS_LATITUDE,
+  MAX_ASPECT,
   MAX_RADIUS_KM,
+  MAX_SIDE_KM,
   MIN_RADIUS_KM,
+  MIN_SIDE_KM,
   MapError,
+  type MapShape,
+  halfExtentsKm,
 } from './model';
 
 export type LocationMode = 'address' | 'coordinates';
+export type ShapeMode = 'circle' | 'rect';
 
 export type FormValues = {
   mode: LocationMode;
   address: string;
   lat: string;
   lon: string;
+  shape: ShapeMode;
   radius: string;
+  width: string;
+  height: string;
+  detail: Record<DetailKey, string>;
 };
 
 export type ParsedInput =
-  | { kind: 'address'; address: string; radiusKm: number }
-  | { kind: 'coordinates'; centre: Coordinates; radiusKm: number };
+  | { kind: 'address'; address: string; shape: MapShape }
+  | { kind: 'coordinates'; centre: Coordinates; shape: MapShape };
 
 export const DEFAULT_FORM: FormValues = {
   mode: 'address',
   address: '',
   lat: '',
   lon: '',
+  shape: 'circle',
   radius: String(DEFAULT_RADIUS_KM),
+  width: '20',
+  height: '14',
+  detail: Object.fromEntries(DETAIL_KEYS.map((k) => [k, String(MAX_DETAIL[k])])) as Record<DetailKey, string>,
 };
+
+/** Fill in fields that older saved form values do not have. */
+export function withDefaults(saved: Partial<FormValues> | undefined): FormValues {
+  return { ...DEFAULT_FORM, ...saved, detail: { ...DEFAULT_FORM.detail, ...saved?.detail } };
+}
 
 function field(form: HTMLFormElement, name: string): HTMLInputElement {
   const input = form.elements.namedItem(name);
@@ -36,25 +56,38 @@ function field(form: HTMLFormElement, name: string): HTMLInputElement {
   return input;
 }
 
+function setRadio(form: HTMLFormElement, name: string, value: string): void {
+  for (const radio of form.querySelectorAll<HTMLInputElement>(`input[name="${name}"]`)) {
+    radio.checked = radio.value === value;
+  }
+}
+
 export function readForm(form: HTMLFormElement): FormValues {
   const data = new FormData(form);
+  const text = (name: string) => String(data.get(name) ?? '');
   return {
     mode: data.get('mode') === 'coordinates' ? 'coordinates' : 'address',
-    address: String(data.get('address') ?? ''),
-    lat: String(data.get('lat') ?? ''),
-    lon: String(data.get('lon') ?? ''),
-    radius: String(data.get('radius') ?? ''),
+    address: text('address'),
+    lat: text('lat'),
+    lon: text('lon'),
+    shape: data.get('shape') === 'rect' ? 'rect' : 'circle',
+    radius: text('radius'),
+    width: text('width'),
+    height: text('height'),
+    detail: Object.fromEntries(DETAIL_KEYS.map((k) => [k, text(`detail-${k}`)])) as Record<DetailKey, string>,
   };
 }
 
 export function writeForm(form: HTMLFormElement, values: FormValues): void {
-  for (const radio of form.querySelectorAll<HTMLInputElement>('input[name="mode"]')) {
-    radio.checked = radio.value === values.mode;
-  }
+  setRadio(form, 'mode', values.mode);
+  setRadio(form, 'shape', values.shape);
   field(form, 'address').value = values.address;
   field(form, 'lat').value = values.lat;
   field(form, 'lon').value = values.lon;
   field(form, 'radius').value = values.radius;
+  field(form, 'width').value = values.width;
+  field(form, 'height').value = values.height;
+  for (const key of DETAIL_KEYS) field(form, `detail-${key}`).value = values.detail[key];
 }
 
 function parseNumber(text: string): number {
@@ -63,33 +96,55 @@ function parseNumber(text: string): number {
   return Number(trimmed);
 }
 
-export function parseInput(values: FormValues): ParsedInput {
-  const radiusKm = parseNumber(values.radius);
-  if (!Number.isFinite(radiusKm) || radiusKm < MIN_RADIUS_KM || radiusKm > MAX_RADIUS_KM) {
-    throw new MapError('invalid-input');
+export function parseShape(values: FormValues): MapShape {
+  if (values.shape === 'circle') {
+    const radiusKm = parseNumber(values.radius);
+    if (!Number.isFinite(radiusKm) || radiusKm < MIN_RADIUS_KM || radiusKm > MAX_RADIUS_KM) {
+      throw new MapError('invalid-input', `The radius must be between ${MIN_RADIUS_KM} and ${MAX_RADIUS_KM} km.`);
+    }
+    return { kind: 'circle', radiusKm };
   }
+  const widthKm = parseNumber(values.width);
+  const heightKm = parseNumber(values.height);
+  const valid = (v: number) => Number.isFinite(v) && v >= MIN_SIDE_KM && v <= MAX_SIDE_KM;
+  if (!valid(widthKm) || !valid(heightKm)) {
+    throw new MapError('invalid-input', `Width and height must each be between ${MIN_SIDE_KM} and ${MAX_SIDE_KM} km.`);
+  }
+  if (Math.max(widthKm, heightKm) / Math.min(widthKm, heightKm) > MAX_ASPECT) {
+    throw new MapError('invalid-input', `The longer side can be at most ${MAX_ASPECT} times the shorter side.`);
+  }
+  return { kind: 'rect', widthKm, heightKm };
+}
+
+export function parseDetail(values: FormValues): Detail {
+  return Object.fromEntries(DETAIL_KEYS.map((k) => [k, toLevel(values.detail[k])])) as Detail;
+}
+
+export function parseInput(values: FormValues): ParsedInput {
+  const shape = parseShape(values);
 
   if (values.mode === 'address') {
     const address = values.address.trim();
     if (address.length === 0) throw new MapError('invalid-input', 'Enter an address.');
-    return { kind: 'address', address, radiusKm };
+    return { kind: 'address', address, shape };
   }
 
   const lat = parseNumber(values.lat);
   const lon = parseNumber(values.lon);
   if (!Number.isFinite(lat) || !Number.isFinite(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180) {
-    throw new MapError('invalid-input');
+    throw new MapError('invalid-input', 'Enter a latitude between −90 and 90 and a longitude between −180 and 180.');
   }
-  return { kind: 'coordinates', centre: { lat, lon }, radiusKm };
+  return { kind: 'coordinates', centre: { lat, lon }, shape };
 }
 
-/** Radius bounding box from the plan (§6). Throws when Web Mercator tiles cannot cover it. */
-export function computeBounds(centre: Coordinates, rKm: number): Bounds {
+/** Bounding box from the plan (§6), generalised to rectangles. Throws when Mercator tiles cannot cover it. */
+export function computeBounds(centre: Coordinates, shape: MapShape): Bounds {
   const { lat, lon } = centre;
   if (Math.abs(lat) > MAX_ABS_LATITUDE) throw new MapError('outside-range');
 
-  const latDelta = rKm / 110.574;
-  const lonDelta = rKm / (111.32 * Math.cos((lat * Math.PI) / 180));
+  const { halfW, halfH } = halfExtentsKm(shape);
+  const latDelta = halfH / 110.574;
+  const lonDelta = halfW / (111.32 * Math.cos((lat * Math.PI) / 180));
   const bbox = {
     south: lat - latDelta,
     west: lon - lonDelta,
@@ -97,16 +152,22 @@ export function computeBounds(centre: Coordinates, rKm: number): Bounds {
     east: lon + lonDelta,
   };
 
-  if (bbox.west < -180 || bbox.east > 180) throw new MapError('outside-range');
+  if (bbox.west < -180 || bbox.east > 180 || Math.abs(bbox.north) > MAX_ABS_LATITUDE || Math.abs(bbox.south) > MAX_ABS_LATITUDE) {
+    throw new MapError('outside-range');
+  }
   return bbox;
 }
 
-export function seedString(centre: Coordinates, radiusKm: number): string {
-  return `${centre.lat.toFixed(5)}:${centre.lon.toFixed(5)}:${radiusKm.toFixed(2)}`;
+/** The plan's circle seed (`lat:lon:radius`); rectangles append `WxH`. */
+export function seedString(centre: Coordinates, shape: MapShape): string {
+  const at = `${centre.lat.toFixed(5)}:${centre.lon.toFixed(5)}`;
+  return shape.kind === 'circle'
+    ? `${at}:${shape.radiusKm.toFixed(2)}`
+    : `${at}:${shape.widthKm.toFixed(2)}x${shape.heightKm.toFixed(2)}`;
 }
 
-export function mapCacheKey(centre: Coordinates, radiusKm: number): string {
-  return `map:${seedString(centre, radiusKm)}`;
+export function mapCacheKey(centre: Coordinates, shape: MapShape): string {
+  return shape.kind === 'circle' ? `map:${seedString(centre, shape)}` : `map:rect:${seedString(centre, shape)}`;
 }
 
 export function normalizeAddress(address: string): string {

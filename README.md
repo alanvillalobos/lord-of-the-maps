@@ -1,6 +1,6 @@
 # Fantasy Map Generator
 
-A static web app that turns any real place into an engraved, antique-style fantasy map. Enter an address or a latitude/longitude and a radius (1–25 km). The app fetches OpenStreetMap features and terrain elevation, then draws everything in your browser: parchment, elevation bands, mountains, forests, rivers, roads, settlements, and calligraphic labels. You can export the map as SVG or as a 4096 px PNG.
+A static web app that turns any real place into an engraved, antique-style fantasy map. Enter an address or a latitude/longitude, then choose a circular map with a radius (1–25 km) or a rectangular map with a width and height (1–50 km each, at most 3:1). The app fetches OpenStreetMap features and terrain elevation, then draws everything in your browser: parchment, elevation bands, mountains, forests, rivers, roads, settlements, and calligraphic labels. You can export the map as SVG or as a 4096 px PNG.
 
 It needs no server, API key, or account. The full specification is in [fantasy-map-project-plan.md](fantasy-map-project-plan.md).
 
@@ -31,6 +31,21 @@ Pushing to `main` runs [.github/workflows/deploy.yml](.github/workflows/deploy.y
 | Layered SVG composition (13 layers) | `src/render/*.ts` |
 | Self-contained SVG and resvg-wasm PNG export | `src/export.ts` |
 
+## Detail
+
+The **Overall** slider (Sparse → Full) moves six per-layer sliders together, and each layer can then be adjusted on its own:
+
+| Slider | Full (5) | Sparse (1) |
+|---|---|---|
+| Roads & railways | every road class down to footpaths | motorway, trunk and primary roads only; no railways |
+| Rivers & lakes | all rivers, canals, streams and lakes | rivers and large lakes only |
+| Mountains & hills | 34 px mountain spacing, up to 700 hills | 90 px spacing along ridge lines, no hills |
+| Forests & fields | trees every 18 px, field hatching | forest wash only |
+| Settlements & borders | every place rank, admin levels ≤ 10 | cities, towns and the top five villages; no borders |
+| Names | 80 labels | 12 labels |
+
+Detail only filters what is drawn. The cached data is always complete, so moving a slider redraws the current map in about half a second without downloading anything. The rules live in `src/detail.ts`.
+
 All procedural choices (ink jitter, symbol placement, tree rotation) use a seed derived from the rounded centre and radius, so the same request always produces the same map.
 
 ## Departures from the plan
@@ -40,6 +55,8 @@ All procedural choices (ink jitter, symbol placement, tree rotation) use a seed 
 - **Overpass retries.** The public server often answers 429/502/504 when it is at capacity. The app retries twice, after 5 s and then 15 s, and the progress label explains the wait.
 - **Fonts.** The plan bundles WOFF2 files only, but resvg can't read WOFF2. TTF copies are bundled for the PNG renderer, and the WOFF2 files are used for the page and for embedding in exported SVGs.
 - **Flat terrain.** Elevation bands and hills are skipped when land relief (p92 − p35) is under 12 m. Mountains are skipped when it is under 40 m. Without these limits, percentile thresholds would put "mountains" on tiny bumps in flat cities.
+- **Rectangular maps** use the same pipeline with a rectangular bounding box, clip and neatline. The canvas keeps its longest side at 2048 px, and PNG export scales the longest side to 4096 px. Cache keys and seeds for rectangles are `map:rect:{lat}:{lon}:{w}x{h}`. Circles keep the plan's format.
+- **Streams don't block symbols.** Mountains, hills and trees avoid rivers, canals, lakes and sea, but not streams. In hill country at map scale, streams would otherwise exclude almost every mountain.
 - **Path clipping.** All geographic paths are clipped to the canvas (d3 `clipExtent`). Large features such as county outlines otherwise extend thousands of pixels off-canvas, which made resvg crash during PNG export.
 
 ## Licences

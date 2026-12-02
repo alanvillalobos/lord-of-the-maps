@@ -1,3 +1,4 @@
+import type { Detail } from '../detail';
 import type { MapData } from '../model';
 import type { Classified } from '../osm';
 import type { MapProjection } from '../projection';
@@ -7,7 +8,9 @@ import type { Random } from './random';
 export type RenderContext = {
   data: MapData;
   proj: MapProjection;
+  /** OSM layers already filtered to the requested detail. */
   osm: Classified;
+  detail: Detail;
   random: Random;
   defs: SVGDefsElement;
   /** Document-unique id, so an old preview and a new render never share clip or pattern ids. */

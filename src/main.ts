@@ -1,12 +1,13 @@
 import './styles.css';
 import { DAY_MS, cacheGet, cacheSet, loadFormValues, saveFormValues } from './cache';
+import { DETAIL_KEYS, DETAIL_LABELS, LEVEL_NAMES, toLevel } from './detail';
 import { download, exportBaseName, renderPng, serializeSvg } from './export';
 import { geocodeAddress } from './geocode';
-import { DEFAULT_FORM, computeBounds, mapCacheKey, parseInput, readForm, writeForm } from './input';
-import { type Coordinates, FONT_FAMILY, MapError, type MapData } from './model';
+import { computeBounds, mapCacheKey, parseDetail, parseInput, readForm, withDefaults, writeForm } from './input';
+import { type Coordinates, FONT_FAMILY, MapError, type MapData, type MapShape } from './model';
 import { overpassToFeatures } from './osm';
 import { fetchOverpass } from './overpass';
-import { renderMap } from './render/svg';
+import { type RenderStats, renderMap } from './render/svg';
 import { fetchTerrain } from './terrain';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -17,8 +18,12 @@ const errorBox = $<HTMLParagraphElement>('error');
 const preview = $<HTMLDivElement>('preview');
 const svgButton = $<HTMLButtonElement>('download-svg');
 const pngButton = $<HTMLButtonElement>('download-png');
+const overallSlider = $<HTMLInputElement>('detail-all');
+const overallValue = $<HTMLOutputElement>('detail-all-value');
+const layerSliders = $<HTMLDivElement>('detail-layers');
 
 let busy = false;
+let redrawPending = false;
 let current: { svg: SVGSVGElement; data: MapData } | null = null;
 
 // ---------------------------------------------------------------------------------------------
@@ -40,13 +45,55 @@ function measure(text: string, size: number, italic = false, letterSpacing = 0):
 }
 
 // ---------------------------------------------------------------------------------------------
+// Detail sliders: one overall control that moves every layer slider in tandem.
+
+for (const key of DETAIL_KEYS) {
+  const row = document.createElement('div');
+  row.className = 'slider';
+  row.innerHTML = `
+    <label for="detail-${key}">${DETAIL_LABELS[key]}</label>
+    <input id="detail-${key}" name="detail-${key}" type="range" min="1" max="5" step="1" value="5" />
+    <output for="detail-${key}"></output>`;
+  layerSliders.appendChild(row);
+}
+const sliderFor = (key: string) => form.elements.namedItem(`detail-${key}`) as HTMLInputElement;
+
+/** Refresh every slider's caption, and set the overall slider from the layer sliders. */
+function syncDetailLabels(): void {
+  const levels = DETAIL_KEYS.map((key) => {
+    const input = sliderFor(key);
+    const level = toLevel(input.value);
+    (input.nextElementSibling as HTMLOutputElement).value = LEVEL_NAMES[level];
+    return level;
+  });
+  const uniform = levels.every((l) => l === levels[0]);
+  const average = toLevel(levels.reduce((a, b) => a + b, 0) / levels.length);
+  overallSlider.value = String(uniform ? levels[0] : average);
+  overallValue.value = uniform ? LEVEL_NAMES[levels[0]] : 'Custom';
+}
+
+overallSlider.addEventListener('input', () => {
+  for (const key of DETAIL_KEYS) sliderFor(key).value = overallSlider.value;
+  syncDetailLabels();
+});
+layerSliders.addEventListener('input', syncDetailLabels);
+
+let redrawTimer: ReturnType<typeof setTimeout> | undefined;
+function scheduleRedraw(): void {
+  void saveFormValues(readForm(form));
+  clearTimeout(redrawTimer);
+  redrawTimer = setTimeout(() => void redraw(), 250);
+}
+overallSlider.addEventListener('change', scheduleRedraw);
+layerSliders.addEventListener('change', scheduleRedraw);
+
+// ---------------------------------------------------------------------------------------------
 // UI state
 
-function syncMode(): void {
-  const mode = readForm(form).mode;
-  for (const node of form.querySelectorAll<HTMLElement>('[data-mode]')) {
-    node.hidden = node.dataset.mode !== mode;
-  }
+function syncVisibility(): void {
+  const { mode, shape } = readForm(form);
+  for (const node of form.querySelectorAll<HTMLElement>('[data-mode]')) node.hidden = node.dataset.mode !== mode;
+  for (const node of form.querySelectorAll<HTMLElement>('[data-shape]')) node.hidden = node.dataset.shape !== shape;
 }
 
 function setProgress(text: string): void {
@@ -81,29 +128,49 @@ function formatCoordinates({ lat, lon }: Coordinates): string {
   return `${Math.abs(lat).toFixed(5)}° ${ns}, ${Math.abs(lon).toFixed(5)}° ${ew}`;
 }
 
+/** Render with the current detail settings and swap the preview only once the new map is complete. */
+async function draw(data: MapData): Promise<void> {
+  setProgress('Inking the map…');
+  await fontsReady;
+  await nextFrame();
+  const { svg, stats } = renderMap(data, measure, parseDetail(readForm(form)));
+  preview.replaceChildren(svg);
+  preview.classList.add('has-map');
+  // Fit the preview to the map's aspect ratio, as large as the window allows.
+  const ratio = svg.width.baseVal.value / svg.height.baseVal.value;
+  preview.style.aspectRatio = String(ratio);
+  preview.style.width = `min(100%, calc((100vh - 48px) * ${ratio.toFixed(4)}))`;
+  current = { svg, data };
+  setProgress(summary(data, stats));
+}
+
+function summary(data: MapData, stats: RenderStats): string {
+  return `${data.request.displayName} — ${stats.settlements} settlements, ${stats.relief} hills and peaks, ${stats.labels} names.`;
+}
+
 // ---------------------------------------------------------------------------------------------
 // Generation
 
-async function loadMapData(centre: Coordinates, radiusKm: number, displayName: string): Promise<MapData> {
-  const bounds = computeBounds(centre, radiusKm);
-  const key = mapCacheKey(centre, radiusKm);
+async function loadMapData(centre: Coordinates, shape: MapShape, displayName: string): Promise<MapData> {
+  const bounds = computeBounds(centre, shape);
+  const key = mapCacheKey(centre, shape);
   const cached = await cacheGet<MapData>(key);
   if (cached) {
     setProgress('Unrolling the cached chart…');
-    return { ...cached, request: { ...cached.request, displayName } };
+    return { ...cached, request: { centre, shape, displayName } };
   }
 
   setProgress('Gathering rivers, roads and settlements, and surveying the heights…');
   const [raw, terrain] = await Promise.all([
-    fetchOverpass(bounds, (attempt, waitMs) =>
-      setProgress(`The OpenStreetMap server is busy; trying again in ${waitMs / 1000} s (retry ${attempt} of 2)…`),
+    fetchOverpass(bounds, (attempt) =>
+      setProgress(`The OpenStreetMap server is busy; retrying shortly (attempt ${attempt + 1} of 3)…`),
     ),
     fetchTerrain(bounds),
   ]);
   setProgress('Sorting the surveyors’ notes…');
   await nextFrame();
-  const features = overpassToFeatures(raw, centre, radiusKm);
-  const data: MapData = { request: { centre, radiusKm, displayName }, bounds, features, terrain };
+  const features = overpassToFeatures(raw, centre, shape);
+  const data: MapData = { request: { centre, shape, displayName }, bounds, features, terrain };
   await cacheSet(key, data, 7 * DAY_MS);
   return data;
 }
@@ -126,27 +193,41 @@ async function generate(): Promise<void> {
       centre = input.centre;
       displayName = formatCoordinates(centre);
     }
-    computeBounds(centre, input.radiusKm); // validate before any network traffic
+    computeBounds(centre, input.shape); // validate before any network traffic
 
-    const data = await loadMapData(centre, input.radiusKm, displayName);
-
-    setProgress('Inking the map…');
-    await fontsReady;
-    await nextFrame();
-    const { svg, stats } = renderMap(data, measure);
-
-    // Only replace the preview once the new map is complete.
-    preview.replaceChildren(svg);
-    preview.classList.add('has-map');
-    current = { svg, data };
-    setProgress(
-      `${data.request.displayName} — ${stats.settlements} settlements, ${stats.relief} hills and peaks, ${stats.labels} names.`,
-    );
+    const data = await loadMapData(centre, input.shape, displayName);
+    await draw(data);
   } catch (error) {
     showError(error);
   } finally {
     setBusy(false);
+    flushPendingRedraw();
   }
+}
+
+/** Re-render the current map's cached data at the new detail level. */
+async function redraw(): Promise<void> {
+  if (!current) return;
+  if (busy) {
+    redrawPending = true;
+    return;
+  }
+  errorBox.hidden = true;
+  setBusy(true);
+  try {
+    await draw(current.data);
+  } catch (error) {
+    showError(error);
+  } finally {
+    setBusy(false);
+    flushPendingRedraw();
+  }
+}
+
+function flushPendingRedraw(): void {
+  if (!redrawPending) return;
+  redrawPending = false;
+  void redraw();
 }
 
 form.addEventListener('submit', (event) => {
@@ -154,7 +235,8 @@ form.addEventListener('submit', (event) => {
   void generate();
 });
 form.addEventListener('change', (event) => {
-  if ((event.target as HTMLInputElement).name === 'mode') syncMode();
+  const name = (event.target as HTMLInputElement).name;
+  if (name === 'mode' || name === 'shape') syncVisibility();
 });
 
 // ---------------------------------------------------------------------------------------------
@@ -166,20 +248,21 @@ async function runExport(kind: 'svg' | 'png'): Promise<void> {
   setBusy(true);
   errorBox.hidden = true;
   try {
-    setProgress(kind === 'svg' ? 'Preparing SVG…' : 'Engraving a 4096 px PNG… this can take a few seconds.');
+    setProgress(kind === 'svg' ? 'Preparing SVG…' : 'Engraving a high-resolution PNG… this can take a few seconds.');
     await nextFrame();
     const text = await serializeSvg(svg);
     const base = exportBaseName(data.request);
     if (kind === 'svg') {
       download(new Blob([text], { type: 'image/svg+xml' }), `${base}.svg`);
     } else {
-      download(await renderPng(text), `${base}.png`);
+      download(await renderPng(text, svg.height.baseVal.value > svg.width.baseVal.value), `${base}.png`);
     }
     setProgress(`Saved ${base}.${kind}`);
   } catch (error) {
     showError(error instanceof MapError ? error : new MapError('export-failed', undefined, { cause: error }));
   } finally {
     setBusy(false);
+    flushPendingRedraw();
   }
 }
 
@@ -190,6 +273,7 @@ pngButton.addEventListener('click', () => void runExport('png'));
 // Startup: restore the last form values.
 
 void (async () => {
-  writeForm(form, (await loadFormValues()) ?? DEFAULT_FORM);
-  syncMode();
+  writeForm(form, withDefaults(await loadFormValues()));
+  syncVisibility();
+  syncDetailLabels();
 })();

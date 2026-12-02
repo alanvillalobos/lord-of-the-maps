@@ -92,6 +92,107 @@ label {
   gap: 4px;
 }
 
+.field-note {
+  grid-column: 1 / -1;
+  margin: 0;
+  font-size: 0.9rem;
+}
+
+.detail {
+  display: grid;
+  gap: 8px;
+}
+
+.slider {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  column-gap: 10px;
+  align-items: baseline;
+}
+
+.slider input[type='range'] {
+  grid-column: 1 / -1;
+}
+
+.slider label {
+  font-size: 0.98rem;
+}
+
+.slider output {
+  grid-row: 1;
+  grid-column: 2;
+  font-style: italic;
+  color: var(--ink-soft);
+  text-align: right;
+}
+
+.slider.overall label,
+.slider.overall output {
+  font-size: 1.05rem;
+}
+
+.slider.overall output {
+  color: var(--ink);
+}
+
+input[type='range'] {
+  width: 100%;
+  height: 22px;
+  margin: 0;
+  background: none;
+  appearance: none;
+  cursor: pointer;
+}
+
+input[type='range']::-webkit-slider-runnable-track {
+  height: 3px;
+  background: var(--ink-soft);
+  border-radius: 2px;
+}
+
+input[type='range']::-moz-range-track {
+  height: 3px;
+  background: var(--ink-soft);
+  border-radius: 2px;
+}
+
+input[type='range']::-webkit-slider-thumb {
+  width: 16px;
+  height: 16px;
+  margin-top: -6.5px;
+  appearance: none;
+  background: var(--parchment);
+  border: 2px solid var(--ink);
+  border-radius: 50%;
+}
+
+input[type='range']::-moz-range-thumb {
+  width: 12px;
+  height: 12px;
+  background: var(--parchment);
+  border: 2px solid var(--ink);
+  border-radius: 50%;
+}
+
+input[type='range']:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+
+details summary {
+  cursor: pointer;
+  color: var(--ink-soft);
+  font-style: italic;
+}
+
+.detail-layers {
+  display: grid;
+  gap: 2px;
+  margin-top: 8px;
+  padding-left: 10px;
+  border-left: 1px solid var(--parchment-shadow);
+}
+
 .field-row {
   display: grid;
   grid-template-columns: 1fr 1fr;
@@ -209,6 +310,7 @@ button:disabled {
 }
 
 .preview.has-map {
+  /* JS sets aspect-ratio and width from the map's own proportions. */
   border: 0;
   background: none;
   box-shadow: 0 10px 40px rgb(43 33 24 / 0.45);

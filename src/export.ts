@@ -2,6 +2,8 @@ import { Resvg, initWasm } from '@resvg/resvg-wasm';
 import wasmUrl from '@resvg/resvg-wasm/index_bg.wasm?url';
 import { type MapRequest, FONT_FAMILY, MapError, PALETTE } from './model';
 
+const kmText = (v: number) => String(Number(v.toFixed(2)));
+
 const fontUrl = (file: string) => `${import.meta.env.BASE_URL}fonts/${file}`;
 
 async function fetchBytes(url: string): Promise<Uint8Array> {
@@ -34,7 +36,9 @@ function fontFaceCss(): Promise<string> {
 
 export function exportBaseName(request: MapRequest): string {
   const { lat, lon } = request.centre;
-  return `fantasy-map-${lat.toFixed(5)}-${lon.toFixed(5)}-${Number(request.radiusKm.toFixed(2))}km`;
+  const { shape } = request;
+  const size = shape.kind === 'circle' ? kmText(shape.radiusKm) : `${kmText(shape.widthKm)}x${kmText(shape.heightKm)}`;
+  return `fantasy-map-${lat.toFixed(5)}-${lon.toFixed(5)}-${size}km`;
 }
 
 /** A self-contained SVG document: inline styles, embedded fonts, XML namespaces. */
@@ -74,12 +78,12 @@ function prepareResvg(): Promise<Uint8Array[]> {
   return resvgReady;
 }
 
-/** Rasterize the serialized SVG at 4096 px wide, entirely in the browser. */
-export async function renderPng(svgText: string): Promise<Blob> {
+/** Rasterize the serialized SVG with its longest side at 4096 px, entirely in the browser. */
+export async function renderPng(svgText: string, portrait: boolean): Promise<Blob> {
   try {
     const fontBuffers = await prepareResvg();
     const resvg = new Resvg(svgText, {
-      fitTo: { mode: 'width', value: 4096 },
+      fitTo: { mode: portrait ? 'height' : 'width', value: 4096 },
       font: { fontBuffers, defaultFontFamily: FONT_FAMILY, serifFamily: FONT_FAMILY },
       shapeRendering: 2,
       textRendering: 1,

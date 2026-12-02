@@ -37,10 +37,42 @@
             </div>
           </div>
 
-          <div class="field">
+          <fieldset class="modes">
+            <legend>Shape</legend>
+            <label><input type="radio" name="shape" value="circle" checked /> Circle</label>
+            <label><input type="radio" name="shape" value="rect" /> Rectangle</label>
+          </fieldset>
+
+          <div class="field" data-shape="circle">
             <label for="radius">Radius <span class="hint">(1–25 km)</span></label>
-            <input id="radius" name="radius" type="number" min="1" max="25" step="0.5" value="8" required />
+            <input id="radius" name="radius" type="number" min="1" max="25" step="0.5" value="8" />
           </div>
+
+          <div class="field-row" data-shape="rect" hidden>
+            <div class="field">
+              <label for="width">Width <span class="hint">(km)</span></label>
+              <input id="width" name="width" type="number" min="1" max="50" step="0.5" value="20" />
+            </div>
+            <div class="field">
+              <label for="height">Height <span class="hint">(km)</span></label>
+              <input id="height" name="height" type="number" min="1" max="50" step="0.5" value="14" />
+            </div>
+            <p class="hint field-note">1–50 km each; the longer side at most 3× the shorter.</p>
+          </div>
+
+          <fieldset class="detail">
+            <legend>Detail</legend>
+            <div class="slider overall">
+              <label for="detail-all">Overall</label>
+              <input id="detail-all" type="range" min="1" max="5" step="1" value="5" />
+              <output id="detail-all-value" for="detail-all">Full</output>
+            </div>
+            <details>
+              <summary>Adjust each layer</summary>
+              <div id="detail-layers" class="detail-layers"></div>
+            </details>
+            <p class="hint field-note">Changing detail redraws the current map instantly, without downloading again.</p>
+          </fieldset>
 
           <button id="create" type="submit" class="primary">Create map</button>
         </form>

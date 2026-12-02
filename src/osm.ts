@@ -1,14 +1,15 @@
 import type { Feature, FeatureCollection, Geometry, Position } from 'geojson';
 import osmtogeojson from 'osmtogeojson';
-import type { Coordinates } from './model';
+import { type Coordinates, type MapShape, halfExtentsKm } from './model';
 
 type Props = Record<string, string | undefined>;
 export type OsmFeature = Feature<Geometry, Props>;
 
 const KM_PER_DEG_LAT = 110.574;
 
-/** Convert Overpass JSON to GeoJSON, keep features touching the circular mask, and fix winding for d3. */
-export function overpassToFeatures(raw: unknown, centre: Coordinates, radiusKm: number): FeatureCollection {
+/** Convert Overpass JSON to GeoJSON, keep features touching the map's circle or rectangle, and fix winding for d3. */
+export function overpassToFeatures(raw: unknown, centre: Coordinates, shape: MapShape): FeatureCollection {
+  const { halfW, halfH } = halfExtentsKm(shape);
   const converted = osmtogeojson(raw, { flatProperties: true });
   const kmPerDegLon = 111.32 * Math.cos((centre.lat * Math.PI) / 180);
 
@@ -22,7 +23,8 @@ export function overpassToFeatures(raw: unknown, centre: Coordinates, radiusKm: 
     const nearestLat = clamp(centre.lat, box[1], box[3]);
     const dx = (nearestLon - centre.lon) * kmPerDegLon;
     const dy = (nearestLat - centre.lat) * KM_PER_DEG_LAT;
-    if (Math.hypot(dx, dy) > radiusKm) continue;
+    const outside = shape.kind === 'circle' ? Math.hypot(dx, dy) > halfW : Math.abs(dx) > halfW || Math.abs(dy) > halfH;
+    if (outside) continue;
 
     features.push({ ...feature, geometry: rewindForD3(feature.geometry) } as Feature);
   }

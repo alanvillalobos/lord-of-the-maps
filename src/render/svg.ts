@@ -1,11 +1,12 @@
+import { type Detail, MAX_DETAIL, applyDetail } from '../detail';
 import { seedString } from '../input';
-import { CANVAS_SIZE, FONT_FAMILY, MapError, type MapData } from '../model';
+import { FONT_FAMILY, MapError, type MapData } from '../model';
 import { classify } from '../osm';
 import { createProjection } from '../projection';
 import type { RenderContext } from './context';
-import { drawDecorations, layoutTitle } from './decorations';
+import { decorationBoxes, drawDecorations, layoutTitle } from './decorations';
 import { SVG_NS, el } from './dom';
-import { LABEL_FRAME, drawLabels, placeLabels } from './labels';
+import { drawLabels, labelFrame, placeLabels } from './labels';
 import { Mask, SpacingIndex } from './mask';
 import { drawParchment } from './parchment';
 import { createRandom } from './random';
@@ -33,33 +34,33 @@ const LAYER_NAMES = [
   'decorations',
 ] as const;
 
-/** Areas outside the circle that labels must leave free for the compass and scale bar. */
-const RESERVED = [
-  { x0: 1730, y0: 1700, x1: 2048, y1: 2048 },
-  { x0: 0, y0: 1880, x1: 500, y1: 2048 },
-];
-
 let renderCount = 0;
 
 export type RenderStats = { labels: number; relief: number; settlements: number };
 
 /** Compose the complete map as a detached SVG element. */
-export function renderMap(data: MapData, measure: Measure): { svg: SVGSVGElement; stats: RenderStats } {
+export function renderMap(
+  data: MapData,
+  measure: Measure,
+  detail: Detail = MAX_DETAIL,
+): { svg: SVGSVGElement; stats: RenderStats } {
   try {
-    return compose(data, measure);
+    return compose(data, measure, detail);
   } catch (cause) {
     if (cause instanceof MapError) throw cause;
     throw new MapError('render-failed', cause instanceof Error ? cause.message : String(cause), { cause });
   }
 }
 
-function compose(data: MapData, measure: Measure): { svg: SVGSVGElement; stats: RenderStats } {
+function compose(data: MapData, measure: Measure, detail: Detail): { svg: SVGSVGElement; stats: RenderStats } {
   const prefix = `fm${++renderCount}-`;
+  const proj = createProjection(data);
+  const { width, height } = proj;
   const svg = document.createElementNS(SVG_NS, 'svg');
   svg.setAttribute('xmlns', SVG_NS);
-  svg.setAttribute('viewBox', `0 0 ${CANVAS_SIZE} ${CANVAS_SIZE}`);
-  svg.setAttribute('width', String(CANVAS_SIZE));
-  svg.setAttribute('height', String(CANVAS_SIZE));
+  svg.setAttribute('viewBox', `0 0 ${width} ${height}`);
+  svg.setAttribute('width', String(width));
+  svg.setAttribute('height', String(height));
   svg.setAttribute('font-family', `'${FONT_FAMILY}', serif`);
   svg.setAttribute('role', 'img');
   svg.setAttribute('aria-label', `Fantasy map of ${data.request.displayName}`);
@@ -67,25 +68,33 @@ function compose(data: MapData, measure: Measure): { svg: SVGSVGElement; stats: 
 
   const ctx: RenderContext = {
     data,
-    proj: createProjection(data),
-    osm: classify(data.features),
-    random: createRandom(seedString(data.request.centre, data.request.radiusKm)),
+    proj,
+    osm: applyDetail(classify(data.features), detail, proj),
+    detail,
+    random: createRandom(seedString(data.request.centre, data.request.shape)),
     defs,
     id: (name) => prefix + name,
-    blocked: new Mask(),
+    blocked: new Mask(width, height),
     relief: new SpacingIndex(),
     measure,
   };
 
-  // Circular geographic clip for layers 2–11; rectangular frame clip for labels.
+  // Geographic clip (circle or rectangle) for layers 2–11; rectangular frame clip for labels.
   const geoClip = ctx.id('geo-clip');
-  el('circle', { cx: ctx.proj.centre[0], cy: ctx.proj.centre[1], r: ctx.proj.radius }, el('clipPath', { id: geoClip }, defs));
+  const geoClipPath = el('clipPath', { id: geoClip }, defs);
+  if (proj.shape === 'circle') {
+    el('circle', { cx: proj.centre[0], cy: proj.centre[1], r: proj.radius }, geoClipPath);
+  } else {
+    const f = proj.frame;
+    el('rect', { x: f.x0, y: f.y0, width: f.x1 - f.x0, height: f.y1 - f.y0 }, geoClipPath);
+  }
+  const frame = labelFrame(proj);
   const frameClip = ctx.id('frame-clip');
   el('rect', {
-    x: LABEL_FRAME.x0,
-    y: LABEL_FRAME.y0,
-    width: LABEL_FRAME.x1 - LABEL_FRAME.x0,
-    height: LABEL_FRAME.y1 - LABEL_FRAME.y0,
+    x: frame.x0,
+    y: frame.y0,
+    width: frame.x1 - frame.x0,
+    height: frame.y1 - frame.y0,
   }, el('clipPath', { id: frameClip }, defs));
 
   const layers = {} as Record<(typeof LAYER_NAMES)[number], SVGGElement>;
@@ -117,7 +126,10 @@ function compose(data: MapData, measure: Measure): { svg: SVGSVGElement; stats: 
   // Placement order: settlements, then labels, then relief and trees avoid both.
   const marks = placeSettlements(ctx);
   const title = layoutTitle(ctx);
-  const labels = placeLabels(ctx, marks, [title.box, ...RESERVED]);
+  const reserved = [title.box, ...decorationBoxes(ctx)];
+  const labels = placeLabels(ctx, marks, reserved);
+  // On rectangular maps the compass and scale sit over the land; keep symbols out from under them.
+  for (const box of reserved) ctx.blocked.addBox(box);
   const relief = placeRelief(ctx, terrain);
 
   drawRelief(ctx, layers.relief, relief);

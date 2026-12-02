@@ -2,9 +2,13 @@ import type { FeatureCollection } from 'geojson';
 
 export type Coordinates = { lat: number; lon: number };
 
+export type MapShape =
+  | { kind: 'circle'; radiusKm: number }
+  | { kind: 'rect'; widthKm: number; heightKm: number };
+
 export type MapRequest = {
   centre: Coordinates;
-  radiusKm: number;
+  shape: MapShape;
   displayName: string;
 };
 
@@ -36,6 +40,33 @@ export const MIN_RADIUS_KM = 1;
 export const MAX_RADIUS_KM = 25;
 export const DEFAULT_RADIUS_KM = 8;
 export const MAX_ABS_LATITUDE = 85;
+export const MIN_SIDE_KM = 1;
+export const MAX_SIDE_KM = 50;
+/** Longest rectangle side may be at most this many times the shortest. */
+export const MAX_ASPECT = 3;
+
+/** Half-extents of the requested area in kilometres. */
+export function halfExtentsKm(shape: MapShape): { halfW: number; halfH: number } {
+  return shape.kind === 'circle'
+    ? { halfW: shape.radiusKm, halfH: shape.radiusKm }
+    : { halfW: shape.widthKm / 2, halfH: shape.heightKm / 2 };
+}
+
+/** Canvas in SVG pixels: 2048 square for circles; longest side 2048 for rectangles. */
+export function canvasSize(shape: MapShape): { width: number; height: number } {
+  if (shape.kind === 'circle') return { width: CANVAS_SIZE, height: CANVAS_SIZE };
+  const { widthKm: w, heightKm: h } = shape;
+  return w >= h
+    ? { width: CANVAS_SIZE, height: Math.round((CANVAS_SIZE * h) / w) }
+    : { width: Math.round((CANVAS_SIZE * w) / h), height: CANVAS_SIZE };
+}
+
+const km = (v: number) => String(Number(v.toFixed(2)));
+
+/** "8 km" for circles, "20 × 12 km" for rectangles. */
+export function describeShape(shape: MapShape): string {
+  return shape.kind === 'circle' ? `${km(shape.radiusKm)} km` : `${km(shape.widthKm)} × ${km(shape.heightKm)} km`;
+}
 
 export const FONT_FAMILY = 'IM FELL English';
 
@@ -65,7 +96,7 @@ export type ErrorCode =
 export const ERROR_MESSAGES: Record<ErrorCode, string> = {
   'address-not-found': 'That address could not be found. Try a fuller address or enter coordinates instead.',
   'invalid-input':
-    'Please enter a valid latitude (−90 to 90), longitude (−180 to 180), and a radius between 1 and 25 km.',
+    'Please enter a valid latitude (−90 to 90), longitude (−180 to 180), and a radius between 1 and 25 km (or rectangle sides between 1 and 50 km).',
   'outside-range':
     'That area is outside the supported range. Maps must lie between 85° north and 85° south and must not cross the 180° meridian.',
   'geocode-rejected': 'The address service refused the request. Wait a moment and try again, or enter coordinates.',

@@ -1,5 +1,6 @@
 import { contours } from 'd3-contour';
 import type { MultiPolygon, Point as GeoPoint } from 'geojson';
+import { RELIEF_PARAMS } from '../detail';
 import { GRID_SIZE, PALETTE } from '../model';
 import type { Point } from '../projection';
 import type { RenderContext } from './context';
@@ -148,8 +149,6 @@ export function drawElevationBands(ctx: RenderContext, layer: SVGGElement, t: Te
 
 export type ReliefGlyph = { kind: 'mountain' | 'hill'; x: number; y: number; size: number; seed: number };
 
-const MOUNTAIN_SPACING = 34;
-const HILL_SPACING = 24;
 
 function glyphBox(kind: ReliefGlyph['kind'], x: number, y: number, size: number): Box {
   if (kind === 'mountain') {
@@ -228,6 +227,8 @@ export function placeRelief(ctx: RenderContext, t: TerrainAnalysis): ReliefGlyph
   if (t.relief < MIN_RELIEF_BANDS) return glyphs;
   const { proj, blocked, relief: spacing } = ctx;
   const rng = ctx.random.fork('relief').rng;
+  const { mountainSpacing: MOUNTAIN_SPACING, hillSpacing: HILL_SPACING, maxHills, fillMassifs } =
+    RELIEF_PARAMS[ctx.detail.relief];
   const { smooth, land, slope, prominence } = t;
 
   const landSlopes: number[] = [];
@@ -247,7 +248,7 @@ export function placeRelief(ctx: RenderContext, t: TerrainAnalysis): ReliefGlyph
   };
 
   const tryPlace = (kind: ReliefGlyph['kind'], x: number, y: number, size: number, minSpacing: number) => {
-    if (!proj.insideCircle(x, y, size * 0.7)) return false;
+    if (!proj.inside(x, y, size * 0.7)) return false;
     if (!spacing.free(x, y, minSpacing)) return false;
     const box = glyphBox(kind, x, y, size);
     if (blocked.hitsBox(box)) return false;
@@ -314,7 +315,7 @@ export function placeRelief(ctx: RenderContext, t: TerrainAnalysis): ReliefGlyph
     }
     // Fill out broad massifs from the highest qualifying cells down.
     const cells: number[] = [];
-    for (let i = 0; i < N * N; i++) if (qualify[i]) cells.push(i);
+    if (fillMassifs) for (let i = 0; i < N * N; i++) if (qualify[i]) cells.push(i);
     cells.sort((a, b) => smooth[b] - smooth[a]);
     for (const c of cells) {
       const [x, y] = proj.gridToSvg((c % N) + 0.5, Math.floor(c / N) + 0.5);
@@ -331,7 +332,7 @@ export function placeRelief(ctx: RenderContext, t: TerrainAnalysis): ReliefGlyph
   const maxProm = hillCells.length ? prominence[hillCells[0]] || 1 : 1;
   let hills = 0;
   for (const c of hillCells) {
-    if (hills >= 700) break;
+    if (hills >= maxHills) break;
     const [x, y] = proj.gridToSvg((c % N) + 0.5, Math.floor(c / N) + 0.5);
     const jitterX = (rng() - 0.5) * 6;
     const jitterY = (rng() - 0.5) * 6;
