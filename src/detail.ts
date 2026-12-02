@@ -66,7 +66,7 @@ export const MAX_LABELS: Record<DetailLevel, number> = { 5: 80, 4: 60, 3: 40, 2:
 export const LABEL_SCALE: Record<DetailLevel, number> = { 5: 1, 4: 1.12, 3: 1.25, 2: 1.42, 1: 1.6 };
 
 /** Poisson spacing for tree symbols in px; null means no trees, only the wash. */
-export const TREE_SPACING: Record<DetailLevel, number | null> = { 5: 18, 4: 24, 3: 32, 2: 46, 1: null };
+export const TREE_SPACING: Record<DetailLevel, number | null> = { 5: 24, 4: 31, 3: 42, 2: 60, 1: null };
 export const showOpenLand = (level: DetailLevel) => level >= 3;
 
 /**
@@ -76,11 +76,11 @@ export const showOpenLand = (level: DetailLevel) => level >= 3;
 export type ReliefParams = { mountainSpacing: number };
 
 export const RELIEF_PARAMS: Record<DetailLevel, ReliefParams> = {
-  5: { mountainSpacing: 34 },
-  4: { mountainSpacing: 40 },
-  3: { mountainSpacing: 50 },
-  2: { mountainSpacing: 64 },
-  1: { mountainSpacing: 90 },
+  5: { mountainSpacing: 44 },
+  4: { mountainSpacing: 52 },
+  3: { mountainSpacing: 64 },
+  2: { mountainSpacing: 82 },
+  1: { mountainSpacing: 115 },
 };
 
 /** Filter the classified OSM layers down to the requested detail. */

@@ -118,8 +118,11 @@ function poissonDisc(
   return out;
 }
 
+/** Tree symbols are drawn at this multiple of their base size. */
+const TREE_SCALE = 1.3;
+
 function deciduous(x: number, y: number, s: number, rot: number): string {
-  const r = 5.2 * s;
+  const r = 5.2 * TREE_SCALE * s;
   const cos = Math.cos(rot);
   const sin = Math.sin(rot);
   const p = (dx: number, dy: number) => `${n(x + dx * cos - dy * sin)},${n(y + dx * sin + dy * cos)}`;
@@ -132,8 +135,8 @@ function deciduous(x: number, y: number, s: number, rot: number): string {
 }
 
 function conifer(x: number, y: number, s: number, rot: number): string {
-  const h = 13 * s;
-  const w = 4.6 * s;
+  const h = 13 * TREE_SCALE * s;
+  const w = 4.6 * TREE_SCALE * s;
   const cos = Math.cos(rot);
   const sin = Math.sin(rot);
   const p = (dx: number, dy: number) => `${n(x + dx * cos - dy * sin)},${n(y + dx * sin + dy * cos)}`;
@@ -157,7 +160,7 @@ export function drawTrees(ctx: RenderContext, layer: SVGGElement, forestPath: st
   const { rng } = ctx.random.fork('trees');
   const noise = ctx.random.noise;
   const points = poissonDisc(ctx.proj.width, ctx.proj.height, spacing, rng, (x, y) =>
-    forestMask.at(x, y) && ctx.proj.inside(x, y, 4) && !ctx.blocked.hitsBox({ x0: x - 5, y0: y - 6, x1: x + 5, y1: y + 6 }),
+    forestMask.at(x, y) && ctx.proj.inside(x, y, 4) && !ctx.blocked.hitsBox({ x0: x - 6.5, y0: y - 8, x1: x + 6.5, y1: y + 8 }),
   );
   points.sort((a, b) => a[1] - b[1] || a[0] - b[0]);
 

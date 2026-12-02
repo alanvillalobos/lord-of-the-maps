@@ -167,9 +167,14 @@ export function seedString(centre: Coordinates, shape: MapShape): string {
     : `${at}:${shape.widthKm.toFixed(2)}x${shape.heightKm.toFixed(2)}`;
 }
 
+/**
+ * Bump when the cached feature data changes shape, so stale bundles are refetched.
+ * v2: vector tiles. v3: no ramps, divided roads collapsed to one line.
+ */
+export const MAP_CACHE_VERSION = 'v3';
+
 export function mapCacheKey(centre: Coordinates, shape: MapShape): string {
-  // v2: vector-tile bundles. Older Overpass + terrain bundles under the v1 keys are never read again.
-  return `map:v2:${shape.kind}:${seedString(centre, shape)}`;
+  return `map:${MAP_CACHE_VERSION}:${shape.kind}:${seedString(centre, shape)}`;
 }
 
 export function normalizeAddress(address: string): string {

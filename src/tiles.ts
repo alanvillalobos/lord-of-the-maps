@@ -161,7 +161,7 @@ export async function fetchMapFeatures(
   };
   await Promise.all(Array.from({ length: Math.min(CONCURRENCY, tiles.length) }, worker));
 
-  const all = stitchLines(decoded.flat(), zoom);
+  const all = collapseDualCarriageways(stitchLines(decoded.flat(), zoom));
   return { features: { type: 'FeatureCollection', features: keepInside(all, centre, shape) }, zoom };
 }
 
@@ -210,8 +210,11 @@ function tagsFor(layer: string, p: Record<string, unknown>, type: number): Props
     case 'transportation': {
       if (!isLine) return null;
       if (cls === 'rail') return subclass === 'rail' ? { railway: 'rail' } : null;
-      const ramp = s('ramp') === '1' ? '_link' : '';
-      if (cls && ROAD_CLASSES.has(cls)) return { highway: cls + ramp };
+      // Ramps, slip roads and interchange loops are left out: each road should read as one line.
+      if (s('ramp') === '1') return null;
+      // One-way flags let divided roads (two carriageways) be collapsed to a single line later.
+      const oneway = s('oneway') === '1' || s('oneway') === '-1' ? 'yes' : undefined;
+      if (cls && ROAD_CLASSES.has(cls)) return { highway: cls, oneway };
       // OpenMapTiles merges residential and unclassified roads into "minor".
       if (cls === 'minor') return { highway: 'residential' };
       if (cls === 'track') return { highway: 'track' };
@@ -427,6 +430,163 @@ function joinPieces(lines: Position[][], z: number): Position[][] {
     merged.push(before.length ? before.concat(line) : line);
   }
   return merged;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Divided roads (freeways, dual carriageways) are mapped as two one-way lines a few tens of metres
+// apart, which draw as a doubled road. Where two one-way lines of the same class run side by side
+// in opposite directions, only one is kept: at most ~20 m off the true centre, invisible at map scale.
+
+const TWIN_CLASSES = new Set(['motorway', 'trunk', 'primary', 'secondary', 'tertiary']);
+/** Carriageways further apart than this (metres) are separate roads. */
+const TWIN_DISTANCE_M = 60;
+/** Share of a line's length that must run beside an opposite twin for it to count as one half. */
+const TWIN_SHARE = 0.5;
+const SAMPLE_STEP_M = 30;
+const CELL_M = 100;
+
+type Seg = { line: number; ax: number; ay: number; bx: number; by: number; ux: number; uy: number };
+
+/** Join one-way pieces end-to-start (they share exact nodes at junctions) into whole carriageways. */
+function chainCarriageways(pieces: { coords: Position[]; cls: string }[]): { coords: Position[]; cls: string }[] {
+  const key = (p: Position) => `${p[0].toFixed(7)},${p[1].toFixed(7)}`;
+  const byStart = new Map<string, number[]>();
+  const byEnd = new Map<string, number[]>();
+  pieces.forEach((piece, i) => {
+    const s = key(piece.coords[0]);
+    const e = key(piece.coords[piece.coords.length - 1]);
+    byStart.set(s, [...(byStart.get(s) ?? []), i]);
+    byEnd.set(e, [...(byEnd.get(e) ?? []), i]);
+  });
+  const used = new Uint8Array(pieces.length);
+  const chains: { coords: Position[]; cls: string }[] = [];
+  for (let i = 0; i < pieces.length; i++) {
+    if (used[i]) continue;
+    used[i] = 1;
+    const { cls } = pieces[i];
+    const coords = [...pieces[i].coords];
+    const next = (map: Map<string, number[]>, at: Position) =>
+      (map.get(key(at)) ?? []).find((j) => !used[j] && pieces[j].cls === cls);
+    for (let j = next(byStart, coords[coords.length - 1]); j !== undefined; j = next(byStart, coords[coords.length - 1])) {
+      used[j] = 1;
+      for (let k = 1; k < pieces[j].coords.length; k++) coords.push(pieces[j].coords[k]);
+    }
+    const before: Position[] = [];
+    for (let j = next(byEnd, before[0] ?? coords[0]); j !== undefined; j = next(byEnd, before[0] ?? coords[0])) {
+      used[j] = 1;
+      before.unshift(...pieces[j].coords.slice(0, -1));
+    }
+    chains.push({ coords: before.length ? before.concat(coords) : coords, cls });
+  }
+  return chains;
+}
+
+function collapseDualCarriageways(features: Feature[]): Feature[] {
+  const others: Feature[] = [];
+  const pieces: { coords: Position[]; cls: string }[] = [];
+  for (const f of features) {
+    const p = f.properties as Props | null;
+    if (f.geometry.type === 'LineString' && p?.oneway === 'yes' && p.highway && TWIN_CLASSES.has(p.highway)) {
+      pieces.push({ coords: f.geometry.coordinates, cls: p.highway });
+    } else {
+      others.push(f);
+    }
+  }
+  if (pieces.length < 2) return features;
+  const candidates = chainCarriageways(pieces).map((c) => ({ ...c, pts: [] as [number, number][] }));
+
+  // Local metric coordinates (equirectangular is exact enough over a map-sized area).
+  const lat0 = candidates[0].coords[0][1];
+  const kx = 111_320 * Math.cos((lat0 * Math.PI) / 180);
+  const ky = 110_574;
+  const grid = new Map<string, Seg[]>();
+  candidates.forEach((c, line) => {
+    c.pts = c.coords.map(([lon, lat]) => [lon * kx, lat * ky]);
+    for (let i = 1; i < c.pts.length; i++) {
+      const [ax, ay] = c.pts[i - 1];
+      const [bx, by] = c.pts[i];
+      const len = Math.hypot(bx - ax, by - ay);
+      if (len === 0) continue;
+      const seg: Seg = { line, ax, ay, bx, by, ux: (bx - ax) / len, uy: (by - ay) / len };
+      for (let gx = Math.floor(Math.min(ax, bx) / CELL_M); gx <= Math.floor(Math.max(ax, bx) / CELL_M); gx++) {
+        for (let gy = Math.floor(Math.min(ay, by) / CELL_M); gy <= Math.floor(Math.max(ay, by) / CELL_M); gy++) {
+          const k = `${gx},${gy}`;
+          const list = grid.get(k);
+          if (list) list.push(seg);
+          else grid.set(k, [seg]);
+        }
+      }
+    }
+  });
+
+  const distance = (x: number, y: number, s: Seg) => {
+    const t = Math.max(0, Math.min(1, ((x - s.ax) * s.ux + (y - s.ay) * s.uy) / Math.hypot(s.bx - s.ax, s.by - s.ay)));
+    return Math.hypot(x - (s.ax + (s.bx - s.ax) * t), y - (s.ay + (s.by - s.ay) * t));
+  };
+
+  // For each carriageway: what share of it runs beside an opposite twin, and which line that twin mostly is.
+  const share: number[] = [];
+  const partner: number[] = [];
+  candidates.forEach((c, line) => {
+    let total = 0;
+    let twinned = 0;
+    const tally = new Map<number, number>();
+    for (let i = 1; i < c.pts.length; i++) {
+      const [ax, ay] = c.pts[i - 1];
+      const [bx, by] = c.pts[i];
+      const len = Math.hypot(bx - ax, by - ay);
+      if (len === 0) continue;
+      const ux = (bx - ax) / len;
+      const uy = (by - ay) / len;
+      const steps = Math.max(1, Math.round(len / SAMPLE_STEP_M));
+      for (let k = 0; k < steps; k++) {
+        const x = ax + (bx - ax) * ((k + 0.5) / steps);
+        const y = ay + (by - ay) * ((k + 0.5) / steps);
+        const weight = len / steps;
+        total += weight;
+        let best: Seg | null = null;
+        let bestDistance = TWIN_DISTANCE_M;
+        const gx = Math.floor(x / CELL_M);
+        const gy = Math.floor(y / CELL_M);
+        for (let dx = -1; dx <= 1; dx++) {
+          for (let dy = -1; dy <= 1; dy++) {
+            for (const s of grid.get(`${gx + dx},${gy + dy}`) ?? []) {
+              if (s.line === line || candidates[s.line].cls !== c.cls || ux * s.ux + uy * s.uy >= -0.7) continue;
+              const d = distance(x, y, s);
+              if (d <= bestDistance) {
+                bestDistance = d;
+                best = s;
+              }
+            }
+          }
+        }
+        if (best) {
+          twinned += weight;
+          tally.set(best.line, (tally.get(best.line) ?? 0) + weight);
+        }
+      }
+    }
+    share[line] = total ? twinned / total : 0;
+    partner[line] = [...tally.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? -1;
+  });
+
+  // Keep exactly one of each pair, by a rule that doesn't depend on the road's compass direction:
+  // a twinned carriageway is dropped if its twin is kept (the twin is not itself mostly twinned,
+  // e.g. a longer line it runs beside, or the pair's lower-numbered member).
+  const kept = candidates.filter((_, line) => {
+    if (share[line] < TWIN_SHARE) return true;
+    const p = partner[line];
+    if (p < 0) return true;
+    return !(share[p] < TWIN_SHARE || p < line);
+  });
+  return [
+    ...others,
+    ...kept.map((c): Feature => ({
+      type: 'Feature',
+      properties: { highway: c.cls, oneway: 'yes' },
+      geometry: { type: 'LineString', coordinates: c.coords },
+    })),
+  ];
 }
 
 function stitchLines(features: Feature[], z: number): Feature[] {

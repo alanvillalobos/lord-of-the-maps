@@ -12,9 +12,10 @@ import { type Box, el, length, n, polyline, resample } from './dom';
  */
 export type ReliefGlyph = { kind: 'mountain' | 'hill'; x: number; y: number; size: number; seed: number };
 
-const MIN_MOUNTAIN = 22;
-const MAX_MOUNTAIN = 52;
-const RIDGE_MOUNTAIN = 28;
+const MIN_MOUNTAIN = 30;
+const MAX_MOUNTAIN = 70;
+const RIDGE_MOUNTAIN = 38;
+const HILL = 27;
 
 export function glyphBox(kind: ReliefGlyph['kind'], x: number, y: number, size: number): Box {
   if (kind === 'mountain') {
@@ -69,7 +70,7 @@ export function placePeaks(ctx: RenderContext): Map<OsmFeature, ReliefGlyph> {
     // The lowest third of the map's summits read better as hills, when the map has real relief.
     const hill = range >= 150 && t < 0.33;
     const glyph = hill
-      ? tryPlace('hill', x, y, 20, mountainSpacing * 0.7, true)
+      ? tryPlace('hill', x, y, HILL, mountainSpacing * 0.7, true)
       : tryPlace('mountain', x, y, MIN_MOUNTAIN + (MAX_MOUNTAIN - MIN_MOUNTAIN) * t, mountainSpacing, true);
     if (glyph) placed.set(peak, glyph);
   }

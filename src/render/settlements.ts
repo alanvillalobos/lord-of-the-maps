@@ -6,13 +6,16 @@ import { type Box, el, n } from './dom';
 
 export type SettlementMark = { place: Place; x: number; y: number; radius: number };
 
+/** All settlement marks are drawn at this multiple of their base size. */
+const MARK_SCALE = 1.8;
+
 const MARK_RADIUS: Record<Place['rank'], number> = {
-  city: 15,
-  town: 11,
-  village: 7,
-  hamlet: 3.4,
-  suburb: 2.6,
-  neighbourhood: 2.2,
+  city: 15 * MARK_SCALE,
+  town: 11 * MARK_SCALE,
+  village: 7 * MARK_SCALE,
+  hamlet: 3.4 * MARK_SCALE,
+  suburb: 2.6 * MARK_SCALE,
+  neighbourhood: 2.2 * MARK_SCALE,
 };
 
 export const markBox = (m: SettlementMark): Box => ({
@@ -46,7 +49,8 @@ function fortress(layer: SVGGElement, x: number, y: number, r: number, city: boo
   // Ring of square merlons around a walled circle.
   let merlons = '';
   const count = city ? 12 : 8;
-  const side = city ? 3.6 : 3;
+  const side = r * (city ? 0.3 : 0.36);
+  const wall = Math.max(2.2, r * 0.17);
   for (let k = 0; k < count; k++) {
     const a = (k / count) * Math.PI * 2;
     const cx = x + Math.cos(a) * (r + side * 0.35);
@@ -56,17 +60,22 @@ function fortress(layer: SVGGElement, x: number, y: number, r: number, city: boo
     merlons += `M${n(cx - ux - uy)},${n(cy - uy + ux)}L${n(cx + ux - uy)},${n(cy + uy + ux)}L${n(cx + ux + uy)},${n(cy + uy - ux)}L${n(cx - ux + uy)},${n(cy - uy - ux)}Z`;
   }
   el('path', { d: merlons, fill: PALETTE.ink }, layer);
-  el('circle', { cx: n(x), cy: n(y), r: n(r), fill: PALETTE.parchment, stroke: PALETTE.ink, 'stroke-width': 2.2 }, layer);
-  if (city) el('circle', { cx: n(x), cy: n(y), r: n(r * 0.68), fill: 'none', stroke: PALETTE.ink, 'stroke-width': 1.1 }, layer);
+  el('circle', { cx: n(x), cy: n(y), r: n(r), fill: PALETTE.parchment, stroke: PALETTE.ink, 'stroke-width': n(wall) }, layer);
+  if (city) el('circle', { cx: n(x), cy: n(y), r: n(r * 0.68), fill: 'none', stroke: PALETTE.ink, 'stroke-width': n(wall * 0.5) }, layer);
   // Keep: a small square tower at the centre.
   const k = r * (city ? 0.32 : 0.36);
   el('rect', { x: n(x - k), y: n(y - k), width: n(k * 2), height: n(k * 2), fill: PALETTE.ink }, layer);
 }
 
 function tower(layer: SVGGElement, x: number, y: number): void {
-  const d = `M${n(x - 4.5)},${n(y + 6)}V${n(y - 5)}h1.8v-2.6h1.8v2.6h1.8v-2.6h1.8v2.6h1.8V${n(y + 6)}Z`;
-  el('path', { d, fill: PALETTE.parchment, stroke: PALETTE.ink, 'stroke-width': 1.5, 'stroke-linejoin': 'miter' }, layer);
-  el('path', { d: `M${n(x - 1.3)},${n(y + 6)}v-3a1.3,1.3 0 0,1 2.6,0v3Z`, fill: PALETTE.ink }, layer);
+  // Base design is 9 × 13.6 px; `s` scales it to the village mark size.
+  const s = MARK_SCALE;
+  const m = n(1.8 * s);
+  const t = n(2.6 * s);
+  const d = `M${n(x - 4.5 * s)},${n(y + 6 * s)}V${n(y - 5 * s)}h${m}v-${t}h${m}v${t}h${m}v-${t}h${m}v${t}h${m}V${n(y + 6 * s)}Z`;
+  el('path', { d, fill: PALETTE.parchment, stroke: PALETTE.ink, 'stroke-width': n(1.5 * s * 0.8), 'stroke-linejoin': 'miter' }, layer);
+  const door = 1.3 * s;
+  el('path', { d: `M${n(x - door)},${n(y + 6 * s)}v-${n(3 * s)}a${n(door)},${n(door)} 0 0,1 ${n(door * 2)},0v${n(3 * s)}Z`, fill: PALETTE.ink }, layer);
 }
 
 /** Layer 11: fortress marks for cities and towns, towers for villages, dots for smaller places. */
@@ -75,10 +84,10 @@ export function drawSettlements(layer: SVGGElement, marks: SettlementMark[]): vo
   for (const m of [...marks].reverse()) {
     switch (m.place.rank) {
       case 'city':
-        fortress(layer, m.x, m.y, m.radius - 3, true);
+        fortress(layer, m.x, m.y, m.radius * 0.8, true);
         break;
       case 'town':
-        fortress(layer, m.x, m.y, m.radius - 2.5, false);
+        fortress(layer, m.x, m.y, m.radius * 0.78, false);
         break;
       case 'village':
         tower(layer, m.x, m.y);

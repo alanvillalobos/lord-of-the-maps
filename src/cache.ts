@@ -1,5 +1,5 @@
 import { del, get, keys, set } from 'idb-keyval';
-import type { FormValues } from './input';
+import { type FormValues, MAP_CACHE_VERSION } from './input';
 
 type CacheRecord<T> = {
   createdAt: number;
@@ -36,11 +36,11 @@ export async function cacheSet<T>(key: string, value: T, ttlMs: number): Promise
   }
 }
 
-/** Remove map bundles cached by older versions (Overpass + elevation data), which are never read again. */
+/** Remove map bundles cached by older versions, which are never read again. */
 export async function removeLegacyBundles(): Promise<void> {
   try {
     for (const key of await keys()) {
-      if (typeof key === 'string' && key.startsWith('map:') && !key.startsWith('map:v2:')) await del(key);
+      if (typeof key === 'string' && key.startsWith('map:') && !key.startsWith(`map:${MAP_CACHE_VERSION}:`)) await del(key);
     }
   } catch {
     // Ignore: this only frees space.

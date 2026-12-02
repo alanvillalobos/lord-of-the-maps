@@ -39,8 +39,8 @@ The **Overall** slider (Sparse → Full, default Medium) moves six per-layer sli
 |---|---|---|
 | Roads & railways | every road class down to footpaths (residential and unclassified roads are one "minor" class in the tiles) | motorway, trunk and primary roads only; no railways |
 | Rivers & lakes | all rivers, canals, streams and lakes | rivers and large lakes only |
-| Mountains | 34 px spacing: every mapped peak, dense ridges | 90 px spacing: only the highest peaks, sparse ridges |
-| Forests & fields | trees every 18 px, field hatching | forest wash only |
+| Mountains | 44 px spacing: every mapped peak, dense ridges | 115 px spacing: only the highest peaks, sparse ridges |
+| Forests & fields | trees every 24 px, field hatching | forest wash only |
 | Settlements | every place rank | cities, towns and the top five villages |
 | Names | 80 labels at normal size | 12 labels at 1.6× size |
 
@@ -66,9 +66,11 @@ All procedural choices (ink jitter, symbol placement, tree rotation) use a seed 
 
 - **No Overpass and no elevation tiles.** The plan's Overpass server was constantly at capacity, so map data now comes from vector tiles (above). The Terrarium elevation tiles are gone too, along with what depended on them: shaded elevation bands, terrain-derived hills and ridges, and sea derived from bathymetry. The sea is now the tiles' own ocean shapes.
 - **No administrative boundaries** are drawn.
+- **One line per road.** Ramps, slip roads and interchange loops are left out. Divided roads (freeways, dual carriageways) are mapped as two one-way carriageways. Each carriageway's pieces are chained, and where two of the same class run side by side (within 60 m) in opposite directions, one is dropped. See `collapseDualCarriageways` in `src/tiles.ts`.
+- **Larger symbols.** Settlement marks are 1.8× their base size, mountains about 1.35× (spacing widened to match), and trees 1.3×.
 - **Fonts.** The plan bundles WOFF2 files only, but resvg can't read WOFF2. TTF copies are bundled for the PNG renderer, and the WOFF2 files are used for the page and for embedding in exported SVGs.
 - **Rectangular maps** use the same pipeline with a rectangular bounding box, clip and neatline. The canvas keeps its longest side at 2048 px, and PNG export scales the longest side to 4096 px.
-- **Cache keys** are `map:v2:{circle|rect}:{seed}`. Bundles cached by the Overpass version are deleted on startup.
+- **Cache keys** are `map:v3:{circle|rect}:{seed}` (`MAP_CACHE_VERSION` in `src/input.ts`). Bundles cached under older versions are deleted on startup.
 - **Streams don't block symbols.** Mountains and trees avoid rivers, canals, lakes and sea, but not streams.
 - **Miles.** Inputs, the title, the scale bar, neatline graduations and export filenames use miles. The limits stay within the plan's metric caps: 15 mi ≈ 24.1 km radius.
 - **Path clipping.** All geographic paths are clipped to the canvas (d3 `clipExtent`), which keeps resvg from allocating huge buffers during PNG export.
