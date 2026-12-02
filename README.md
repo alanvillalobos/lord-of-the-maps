@@ -2,7 +2,7 @@
 
 A static web app that turns any real place into an engraved, antique-style fantasy map. Enter an address or a latitude/longitude, then choose a circular map with a radius (0.5–15 miles) or a rectangular map with a width and height (1–30 miles each, at most 3:1). All distances shown are in miles; geometry is computed in kilometres internally. The app fetches OpenStreetMap data as vector tiles, then draws everything in your browser: parchment, mountains, forests, rivers, roads, settlements, and calligraphic labels. You can export the map as SVG or as a 4096 px PNG.
 
-It needs no server, API key, or account. The full specification is in [fantasy-map-project-plan.md](fantasy-map-project-plan.md).
+It needs no server, API key, or account. The full specification is in [reference/fantasy-map-project-plan.md](reference/fantasy-map-project-plan.md).
 
 ## Development
 
