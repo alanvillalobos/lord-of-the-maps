@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 32 32%22%3E%3Crect width=%2232%22 height=%2232%22 rx=%224%22 fill=%22%23e5d2a2%22/%3E%3Cpath d=%22M4 25 L13 9 L18 17 L22 12 L28 25Z%22 fill=%22%23bda474%22 stroke=%22%232b2118%22 stroke-width=%222%22 stroke-linejoin=%22round%22/%3E%3C/svg%3E" />
+    <meta name="referrer" content="strict-origin-when-cross-origin" />
+    <title>Fantasy Map Generator</title>
+    <meta name="description" content="Turn any real place into an engraved, antique-style fantasy map — rendered entirely in your browser." />
+  </head>
+  <body>
+    <main class="app">
+      <section class="panel" aria-labelledby="app-title">
+        <h1 id="app-title">Fantasy Map Generator</h1>
+        <p class="lede">Chart any real place as an engraved map of an old realm. Everything is drawn in your browser.</p>
+
+        <form id="map-form" novalidate>
+          <fieldset class="modes">
+            <legend>Location</legend>
+            <label><input type="radio" name="mode" value="address" checked /> Address</label>
+            <label><input type="radio" name="mode" value="coordinates" /> Coordinates</label>
+          </fieldset>
+
+          <div class="field" data-mode="address">
+            <label for="address">Address</label>
+            <input id="address" name="address" type="text" autocomplete="off" placeholder="e.g. Keswick, Cumbria" />
+          </div>
+
+          <div class="field-row" data-mode="coordinates" hidden>
+            <div class="field">
+              <label for="lat">Latitude</label>
+              <input id="lat" name="lat" type="text" inputmode="decimal" placeholder="54.6013" />
+            </div>
+            <div class="field">
+              <label for="lon">Longitude</label>
+              <input id="lon" name="lon" type="text" inputmode="decimal" placeholder="-3.1347" />
+            </div>
+          </div>
+
+          <div class="field">
+            <label for="radius">Radius <span class="hint">(1–25 km)</span></label>
+            <input id="radius" name="radius" type="number" min="1" max="25" step="0.5" value="8" required />
+          </div>
+
+          <button id="create" type="submit" class="primary">Create map</button>
+        </form>
+
+        <p id="progress" class="progress" role="status" aria-live="polite"></p>
+        <p id="error" class="error" role="alert" hidden></p>
+
+        <div class="exports">
+          <button id="download-svg" type="button" disabled>Download SVG</button>
+          <button id="download-png" type="button" disabled>Download PNG</button>
+        </div>
+
+        <p class="credits">
+          Map data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>
+          contributors (ODbL). Geocoding by
+          <a href="https://nominatim.org/" target="_blank" rel="noopener">Nominatim</a>. Elevation: Mapzen Terrain Tiles on
+          <a href="https://registry.opendata.aws/terrain-tiles/" target="_blank" rel="noopener">AWS Open Data</a>.
+          Typeface: IM FELL English by Igino Marini (OFL).
+        </p>
+      </section>
+
+      <section class="stage" aria-label="Map preview">
+        <div id="preview" class="preview">
+          <p class="placeholder">Your map will appear here.</p>
+        </div>
+      </section>
+    </main>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

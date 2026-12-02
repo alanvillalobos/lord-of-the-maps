@@ -1,0 +1,93 @@
+import type { FeatureCollection } from 'geojson';
+
+export type Coordinates = { lat: number; lon: number };
+
+export type MapRequest = {
+  centre: Coordinates;
+  radiusKm: number;
+  displayName: string;
+};
+
+export type Bounds = {
+  south: number;
+  west: number;
+  north: number;
+  east: number;
+};
+
+export type TerrainGrid = {
+  width: 256;
+  height: 256;
+  elevations: Float32Array;
+  bounds: Bounds;
+};
+
+export type MapData = {
+  request: MapRequest;
+  bounds: Bounds;
+  features: FeatureCollection;
+  terrain: TerrainGrid;
+};
+
+export const CANVAS_SIZE = 2048;
+export const MAP_INSET = 72;
+export const GRID_SIZE = 256;
+export const MIN_RADIUS_KM = 1;
+export const MAX_RADIUS_KM = 25;
+export const DEFAULT_RADIUS_KM = 8;
+export const MAX_ABS_LATITUDE = 85;
+
+export const FONT_FAMILY = 'IM FELL English';
+
+export const PALETTE = {
+  parchment: '#e5d2a2',
+  parchmentShadow: '#bda474',
+  ink: '#2b2118',
+  inkSoft: '#5b4631',
+  water: '#aebca9',
+  forest: '#68775a',
+  highland: '#9a8463',
+} as const;
+
+export const ATTRIBUTION =
+  'Map data © OpenStreetMap contributors (ODbL) · Elevation: Mapzen/AWS Open Data';
+
+export type ErrorCode =
+  | 'address-not-found'
+  | 'invalid-input'
+  | 'outside-range'
+  | 'geocode-rejected'
+  | 'overpass-failed'
+  | 'terrain-failed'
+  | 'render-failed'
+  | 'export-failed';
+
+export const ERROR_MESSAGES: Record<ErrorCode, string> = {
+  'address-not-found': 'That address could not be found. Try a fuller address or enter coordinates instead.',
+  'invalid-input':
+    'Please enter a valid latitude (−90 to 90), longitude (−180 to 180), and a radius between 1 and 25 km.',
+  'outside-range':
+    'That area is outside the supported range. Maps must lie between 85° north and 85° south and must not cross the 180° meridian.',
+  'geocode-rejected': 'The address service refused the request. Wait a moment and try again, or enter coordinates.',
+  'overpass-failed':
+    'The OpenStreetMap feature service rejected the request or timed out. It may be busy; try again shortly or use a smaller radius.',
+  'terrain-failed': 'The elevation tiles could not be downloaded. Check your connection and try again.',
+  'render-failed': 'Your browser ran out of memory or could not complete a drawing operation. Try a smaller radius.',
+  'export-failed': 'The map could not be exported. Try again, or use the other export format.',
+};
+
+export class MapError extends Error {
+  readonly code: ErrorCode;
+
+  constructor(code: ErrorCode, detail?: string, options?: { cause?: unknown }) {
+    super(detail ?? ERROR_MESSAGES[code], options);
+    this.code = code;
+    this.name = 'MapError';
+  }
+
+  get userMessage(): string {
+    return ERROR_MESSAGES[this.code];
+  }
+}
+
+export type ProgressReporter = (stage: string) => void;

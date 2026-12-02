@@ -1,0 +1,27 @@
+{
+  "name": "lord-of-the-maps",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "license": "MIT",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "@resvg/resvg-wasm": "^2.6.2",
+    "d3-contour": "^4.0.3",
+    "d3-geo": "^3.1.2",
+    "idb-keyval": "^6.3.0",
+    "osmtogeojson": "^3.0.0-beta.5",
+    "simplex-noise": "^4.0.3"
+  },
+  "devDependencies": {
+    "@types/d3-contour": "^3.0.6",
+    "@types/d3-geo": "^3.1.1",
+    "@types/geojson": "^7946.0.16",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.1"
+  }
+}
