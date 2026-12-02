@@ -2,16 +2,17 @@ import { DEFAULT_DETAIL, DETAIL_KEYS, type Detail, type DetailKey, toLevel } fro
 import {
   type Bounds,
   type Coordinates,
-  DEFAULT_RADIUS_KM,
+  DEFAULT_RADIUS_MI,
   MAX_ABS_LATITUDE,
   MAX_ASPECT,
-  MAX_RADIUS_KM,
-  MAX_SIDE_KM,
-  MIN_RADIUS_KM,
-  MIN_SIDE_KM,
+  MAX_RADIUS_MI,
+  MAX_SIDE_MI,
+  MIN_RADIUS_MI,
+  MIN_SIDE_MI,
   MapError,
   type MapShape,
   halfExtentsKm,
+  toKm,
 } from './model';
 
 export type LocationMode = 'address' | 'coordinates';
@@ -39,9 +40,9 @@ export const DEFAULT_FORM: FormValues = {
   lat: '',
   lon: '',
   shape: 'circle',
-  radius: String(DEFAULT_RADIUS_KM),
-  width: '20',
-  height: '14',
+  radius: String(DEFAULT_RADIUS_MI),
+  width: '12',
+  height: '9',
   detail: Object.fromEntries(DETAIL_KEYS.map((k) => [k, String(DEFAULT_DETAIL[k])])) as Record<DetailKey, string>,
 };
 
@@ -98,22 +99,22 @@ function parseNumber(text: string): number {
 
 export function parseShape(values: FormValues): MapShape {
   if (values.shape === 'circle') {
-    const radiusKm = parseNumber(values.radius);
-    if (!Number.isFinite(radiusKm) || radiusKm < MIN_RADIUS_KM || radiusKm > MAX_RADIUS_KM) {
-      throw new MapError('invalid-input', `The radius must be between ${MIN_RADIUS_KM} and ${MAX_RADIUS_KM} km.`);
+    const radiusMi = parseNumber(values.radius);
+    if (!Number.isFinite(radiusMi) || radiusMi < MIN_RADIUS_MI || radiusMi > MAX_RADIUS_MI) {
+      throw new MapError('invalid-input', `The radius must be between ${MIN_RADIUS_MI} and ${MAX_RADIUS_MI} miles.`);
     }
-    return { kind: 'circle', radiusKm };
+    return { kind: 'circle', radiusKm: toKm(radiusMi) };
   }
-  const widthKm = parseNumber(values.width);
-  const heightKm = parseNumber(values.height);
-  const valid = (v: number) => Number.isFinite(v) && v >= MIN_SIDE_KM && v <= MAX_SIDE_KM;
-  if (!valid(widthKm) || !valid(heightKm)) {
-    throw new MapError('invalid-input', `Width and height must each be between ${MIN_SIDE_KM} and ${MAX_SIDE_KM} km.`);
+  const widthMi = parseNumber(values.width);
+  const heightMi = parseNumber(values.height);
+  const valid = (v: number) => Number.isFinite(v) && v >= MIN_SIDE_MI && v <= MAX_SIDE_MI;
+  if (!valid(widthMi) || !valid(heightMi)) {
+    throw new MapError('invalid-input', `Width and height must each be between ${MIN_SIDE_MI} and ${MAX_SIDE_MI} miles.`);
   }
-  if (Math.max(widthKm, heightKm) / Math.min(widthKm, heightKm) > MAX_ASPECT) {
+  if (Math.max(widthMi, heightMi) / Math.min(widthMi, heightMi) > MAX_ASPECT) {
     throw new MapError('invalid-input', `The longer side can be at most ${MAX_ASPECT} times the shorter side.`);
   }
-  return { kind: 'rect', widthKm, heightKm };
+  return { kind: 'rect', widthKm: toKm(widthMi), heightKm: toKm(heightMi) };
 }
 
 export function parseDetail(values: FormValues): Detail {

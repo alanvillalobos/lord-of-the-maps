@@ -1,8 +1,6 @@
 import { Resvg, initWasm } from '@resvg/resvg-wasm';
 import wasmUrl from '@resvg/resvg-wasm/index_bg.wasm?url';
-import { type MapRequest, FONT_FAMILY, MapError, PALETTE } from './model';
-
-const kmText = (v: number) => String(Number(v.toFixed(2)));
+import { type MapRequest, FONT_FAMILY, MapError, PALETTE, milesText } from './model';
 
 const fontUrl = (file: string) => `${import.meta.env.BASE_URL}fonts/${file}`;
 
@@ -37,8 +35,8 @@ function fontFaceCss(): Promise<string> {
 export function exportBaseName(request: MapRequest): string {
   const { lat, lon } = request.centre;
   const { shape } = request;
-  const size = shape.kind === 'circle' ? kmText(shape.radiusKm) : `${kmText(shape.widthKm)}x${kmText(shape.heightKm)}`;
-  return `fantasy-map-${lat.toFixed(5)}-${lon.toFixed(5)}-${size}km`;
+  const size = shape.kind === 'circle' ? milesText(shape.radiusKm) : `${milesText(shape.widthKm)}x${milesText(shape.heightKm)}`;
+  return `fantasy-map-${lat.toFixed(5)}-${lon.toFixed(5)}-${size}mi`;
 }
 
 /** A self-contained SVG document: inline styles, embedded fonts, XML namespaces. */

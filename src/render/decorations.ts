@@ -1,4 +1,4 @@
-import { ATTRIBUTION, PALETTE, describeShape } from '../model';
+import { ATTRIBUTION, KM_PER_MILE, PALETTE, describeShape } from '../model';
 import type { Point } from '../projection';
 import type { RenderContext } from './context';
 import { type Box, el, n, polyline } from './dom';
@@ -9,13 +9,14 @@ export type TitleLayout = { text: string; size: number; width: number; box: Box 
 
 /** Where the compass and scale bar sit; shared by drawing and by the label/symbol reservations. */
 function layout(ctx: RenderContext) {
-  const { width: W, height: H, pxPerKm } = ctx.proj;
+  const { width: W, height: H } = ctx.proj;
+  const pxPerMile = ctx.proj.pxPerKm * KM_PER_MILE;
   const options = [0.25, 0.5, 1, 2, 3, 5, 10, 15, 20, 25];
   const maxPx = Math.min(340, W * 0.28);
-  const scaleKm = options.filter((k) => k * pxPerKm <= maxPx).pop() ?? options[0];
+  const scaleMiles = options.filter((m) => m * pxPerMile <= maxPx).pop() ?? options[0];
   return {
     compass: { cx: W - 182, cy: H - 186, R: 112 },
-    scale: { x0: 118, y: H - 110, km: scaleKm, total: scaleKm * pxPerKm },
+    scale: { x0: 118, y: H - 110, miles: scaleMiles, total: scaleMiles * pxPerMile },
   };
 }
 
@@ -139,8 +140,8 @@ function drawNeatline(ctx: RenderContext, layer: SVGGElement): void {
     x: n(x0 - gap), y: n(y0 - gap), width: n(x1 - x0 + 2 * gap), height: n(y1 - y0 + 2 * gap),
     fill: 'none', stroke: PALETTE.ink, 'stroke-width': 1.1,
   }, layer);
-  // Fill every other graduation between the two lines, measured in whole kilometres where possible.
-  const step = Math.max(24, ctx.proj.pxPerKm);
+  // Fill every other graduation between the two lines, one mile each where that is wide enough.
+  const step = Math.max(24, ctx.proj.pxPerKm * KM_PER_MILE);
   let d = '';
   const horizontal = (y: number) => {
     for (let x = x0, i = 0; x < x1; x += step, i++) {
@@ -178,7 +179,7 @@ function drawRim(ctx: RenderContext, layer: SVGGElement): void {
 }
 
 function drawScaleBar(ctx: RenderContext, layer: SVGGElement): void {
-  const { x0, y, km, total } = layout(ctx).scale;
+  const { x0, y, miles, total } = layout(ctx).scale;
   if (ctx.proj.shape === 'rect') {
     // Over the map, the scale needs its own parchment cartouche.
     el('rect', {
@@ -205,10 +206,10 @@ function drawScaleBar(ctx: RenderContext, layer: SVGGElement): void {
   };
   const fmt = (v: number) => String(Number(v.toFixed(2)));
   label(x0, '0');
-  label(x0 + total / 2, fmt(km / 2));
-  label(x0 + total, `${fmt(km)} km`);
+  label(x0 + total / 2, fmt(miles / 2));
+  label(x0 + total, `${fmt(miles)} ${miles === 1 ? 'mile' : 'miles'}`);
   const caption = el('text', { x: n(x0 + total / 2), y: y - 14, 'font-size': 21, 'font-style': 'italic', 'text-anchor': 'middle', fill: PALETTE.ink }, layer);
-  caption.textContent = 'Scale of Kilometres';
+  caption.textContent = 'Scale of Miles';
 }
 
 function drawCompass(ctx: RenderContext, layer: SVGGElement): void {
