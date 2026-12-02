@@ -1,4 +1,4 @@
-import { DETAIL_KEYS, type Detail, type DetailKey, MAX_DETAIL, toLevel } from './detail';
+import { DEFAULT_DETAIL, DETAIL_KEYS, type Detail, type DetailKey, toLevel } from './detail';
 import {
   type Bounds,
   type Coordinates,
@@ -42,7 +42,7 @@ export const DEFAULT_FORM: FormValues = {
   radius: String(DEFAULT_RADIUS_KM),
   width: '20',
   height: '14',
-  detail: Object.fromEntries(DETAIL_KEYS.map((k) => [k, String(MAX_DETAIL[k])])) as Record<DetailKey, string>,
+  detail: Object.fromEntries(DETAIL_KEYS.map((k) => [k, String(DEFAULT_DETAIL[k])])) as Record<DetailKey, string>,
 };
 
 /** Fill in fields that older saved form values do not have. */

@@ -33,7 +33,7 @@ Pushing to `main` runs [.github/workflows/deploy.yml](.github/workflows/deploy.y
 
 ## Detail
 
-The **Overall** slider (Sparse → Full) moves six per-layer sliders together, and each layer can then be adjusted on its own:
+The **Overall** slider (Sparse → Full, default Medium) moves six per-layer sliders together, and each layer can then be adjusted on its own:
 
 | Slider | Full (5) | Sparse (1) |
 |---|---|---|
@@ -42,7 +42,7 @@ The **Overall** slider (Sparse → Full) moves six per-layer sliders together, a
 | Mountains & hills | 34 px mountain spacing, up to 700 hills | 90 px spacing along ridge lines, no hills |
 | Forests & fields | trees every 18 px, field hatching | forest wash only |
 | Settlements & borders | every place rank, admin levels ≤ 10 | cities, towns and the top five villages; no borders |
-| Names | 80 labels | 12 labels |
+| Names | 80 labels at normal size | 12 labels at 1.6× size |
 
 Detail only filters what is drawn. The cached data is always complete, so moving a slider redraws the current map in about half a second without downloading anything. The rules live in `src/detail.ts`.
 

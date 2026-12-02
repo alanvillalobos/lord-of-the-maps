@@ -52,7 +52,7 @@ for (const key of DETAIL_KEYS) {
   row.className = 'slider';
   row.innerHTML = `
     <label for="detail-${key}">${DETAIL_LABELS[key]}</label>
-    <input id="detail-${key}" name="detail-${key}" type="range" min="1" max="5" step="1" value="5" />
+    <input id="detail-${key}" name="detail-${key}" type="range" min="1" max="5" step="1" value="3" />
     <output for="detail-${key}"></output>`;
   layerSliders.appendChild(row);
 }

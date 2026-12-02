@@ -1,5 +1,5 @@
 import type { Feature, Point as GeoPoint, Position } from 'geojson';
-import { MAX_LABELS } from '../detail';
+import { LABEL_SCALE, MAX_LABELS } from '../detail';
 import { PALETTE } from '../model';
 import type { OsmFeature } from '../osm';
 import type { MapProjection, Point } from '../projection';
@@ -255,8 +255,10 @@ export function placeLabels(ctx: RenderContext, marks: SettlementMark[], reserve
   const frame = labelFrame(ctx.proj);
   const maxLabels = MAX_LABELS[ctx.detail.labels];
 
-  for (const c of buildCandidates(ctx, marks)) {
+  const scale = LABEL_SCALE[ctx.detail.labels];
+  for (const candidate of buildCandidates(ctx, marks)) {
     if (placed.length >= maxLabels) break;
+    const c = { ...candidate, style: { ...candidate.style, size: candidate.style.size * scale } };
     const text = c.style.upper ? c.text.toLocaleUpperCase() : c.text;
     if (usedText.has(text)) continue;
     const w = ctx.measure(text, c.style.size, c.style.italic, c.style.spacing);

@@ -29,6 +29,8 @@ export const LEVEL_NAMES: Record<DetailLevel, string> = {
 };
 
 export const MAX_DETAIL: Detail = { roads: 5, water: 5, relief: 5, vegetation: 5, settlements: 5, labels: 5 };
+/** Starting point for new visitors. */
+export const DEFAULT_DETAIL: Detail = { roads: 3, water: 3, relief: 3, vegetation: 3, settlements: 3, labels: 3 };
 
 export function toLevel(value: unknown): DetailLevel {
   const n = Math.round(Number(value));
@@ -63,6 +65,8 @@ const SPARSE_VILLAGES = 5;
 const MAX_ADMIN_LEVEL: Record<DetailLevel, number> = { 5: 10, 4: 9, 3: 8, 2: 6, 1: 0 };
 
 export const MAX_LABELS: Record<DetailLevel, number> = { 5: 80, 4: 60, 3: 40, 2: 25, 1: 12 };
+/** Fewer names leave room for larger ones: every label is scaled by this factor. */
+export const LABEL_SCALE: Record<DetailLevel, number> = { 5: 1, 4: 1.12, 3: 1.25, 2: 1.42, 1: 1.6 };
 
 /** Poisson spacing for tree symbols in px; null means no trees, only the wash. */
 export const TREE_SPACING: Record<DetailLevel, number | null> = { 5: 18, 4: 24, 3: 32, 2: 46, 1: null };
