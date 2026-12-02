@@ -153,22 +153,6 @@ function buildCandidates(ctx: RenderContext, marks: SettlementMark[]): Candidate
     });
   }
 
-  for (const f of ctx.osm.boundaries) {
-    const name = f.properties.name;
-    const level = Number.parseInt(f.properties.admin_level ?? '', 10);
-    if (!name || !Number.isFinite(level)) continue;
-    const c = centroidInside(f);
-    if (!c) continue;
-    out.push({
-      text: name,
-      rank: level <= 6 ? 2 : level <= 8 ? 6.5 : 8,
-      population: Number.parseInt(f.properties.population ?? '', 10) || 0,
-      weight: area(f),
-      style: { size: level <= 6 ? 24 : 18, italic: false, spacing: level <= 6 ? 8 : 5, fill: PALETTE.inkSoft, upper: true },
-      anchor: { type: 'area', x: c[0], y: c[1] },
-    });
-  }
-
   return out.sort((a, b) => a.rank - b.rank || b.population - a.population || b.weight - a.weight || a.text.localeCompare(b.text));
 }
 

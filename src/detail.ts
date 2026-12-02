@@ -1,4 +1,4 @@
-import type { Classified, OsmFeature, PlaceRank } from './osm';
+import { type Classified, type OsmFeature, type PlaceRank, roadClass } from './osm';
 import type { MapProjection } from './projection';
 
 /**
@@ -16,7 +16,7 @@ export const DETAIL_LABELS: Record<DetailKey, string> = {
   water: 'Rivers & lakes',
   relief: 'Mountains & hills',
   vegetation: 'Forests & fields',
-  settlements: 'Settlements & borders',
+  settlements: 'Settlements',
   labels: 'Names',
 };
 
@@ -61,9 +61,6 @@ const PLACES_BY_LEVEL: Record<DetailLevel, PlaceRank[]> = {
 /** At the sparsest level only this many villages survive, best-ranked first. */
 const SPARSE_VILLAGES = 5;
 
-/** Highest administrative level whose outline is drawn (0 = none). */
-const MAX_ADMIN_LEVEL: Record<DetailLevel, number> = { 5: 10, 4: 9, 3: 8, 2: 6, 1: 0 };
-
 export const MAX_LABELS: Record<DetailLevel, number> = { 5: 80, 4: 60, 3: 40, 2: 25, 1: 12 };
 /** Fewer names leave room for larger ones: every label is scaled by this factor. */
 export const LABEL_SCALE: Record<DetailLevel, number> = { 5: 1, 4: 1.12, 3: 1.25, 2: 1.42, 1: 1.6 };
@@ -91,7 +88,7 @@ export const RELIEF_PARAMS: Record<DetailLevel, ReliefParams> = {
 /** Filter the classified OSM layers down to the requested detail. */
 export function applyDetail(osm: Classified, detail: Detail, proj: MapProjection): Classified {
   const roads = new Set(ROADS_BY_LEVEL[detail.roads]);
-  const keepRoad = (f: OsmFeature) => roads.has(f.properties.highway ?? '');
+  const keepRoad = (f: OsmFeature) => roads.has(roadClass(f.properties.highway) ?? '');
 
   const minLake = MIN_LAKE_AREA[detail.water];
   const keepStream = (f: OsmFeature) =>
@@ -104,7 +101,6 @@ export function applyDetail(osm: Classified, detail: Detail, proj: MapProjection
     if (detail.settlements === 1 && p.rank === 'village') return ++villages <= SPARSE_VILLAGES;
     return true;
   });
-  const maxAdmin = MAX_ADMIN_LEVEL[detail.settlements];
 
   return {
     ...osm,
@@ -125,10 +121,6 @@ export function applyDetail(osm: Classified, detail: Detail, proj: MapProjection
       ? osm.openLand
       : { meadow: [], grass: [], farmland: [], heath: [], scrub: [], orchard: [], wetland: [] },
     places,
-    boundaries: osm.boundaries.filter((f) => {
-      const level = Number.parseInt(f.properties.admin_level ?? '', 10);
-      return Number.isFinite(level) && level <= maxAdmin;
-    }),
     peaks: osm.peaks,
     namedNatural: detail.vegetation >= 2 ? osm.namedNatural : [],
   };

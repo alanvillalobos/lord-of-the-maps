@@ -162,15 +162,19 @@ async function loadMapData(centre: Coordinates, shape: MapShape, displayName: st
 
   setProgress('Gathering rivers, roads and settlements, and surveying the heights…');
   const [raw, terrain] = await Promise.all([
-    fetchOverpass(bounds, (attempt) =>
-      setProgress(`The OpenStreetMap server is busy; retrying shortly (attempt ${attempt + 1} of 3)…`),
+    fetchOverpass(bounds, (server, attempt, total) =>
+      setProgress(
+        attempt === 1
+          ? `Gathering rivers, roads and settlements from ${server.name}…`
+          : `Busy servers; asking ${server.name} instead (attempt ${attempt} of ${total})…`,
+      ),
     ),
     fetchTerrain(bounds),
   ]);
   setProgress('Sorting the surveyors’ notes…');
   await nextFrame();
-  const features = overpassToFeatures(raw, centre, shape);
-  const data: MapData = { request: { centre, shape, displayName }, bounds, features, terrain };
+  const { features, hasCoastline } = overpassToFeatures(raw, centre, shape);
+  const data: MapData = { request: { centre, shape, displayName }, bounds, features, terrain, hasCoastline };
   await cacheSet(key, data, 7 * DAY_MS);
   return data;
 }

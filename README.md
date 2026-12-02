@@ -23,12 +23,12 @@ Pushing to `main` runs [.github/workflows/deploy.yml](.github/workflows/deploy.y
 |---|---|
 | Form parsing, validation, bounding box | `src/input.ts` |
 | Address lookup (Nominatim, one request per submit, ≤ 1/s) | `src/geocode.ts` |
-| Feature query (Overpass, retries when the server is busy) | `src/overpass.ts` |
+| Feature query (Overpass, with European failover servers) | `src/overpass.ts` |
 | GeoJSON conversion, circular filtering, d3 winding, classification | `src/osm.ts` |
 | Terrarium tile decoding → 256 × 256 height grid | `src/terrain.ts` |
 | Mercator fit to the 2048 px canvas | `src/projection.ts` |
 | IndexedDB cache (geocodes 30 days, map bundles 7 days) | `src/cache.ts` |
-| Layered SVG composition (13 layers) | `src/render/*.ts` |
+| Layered SVG composition (12 layers) | `src/render/*.ts` |
 | Self-contained SVG and resvg-wasm PNG export | `src/export.ts` |
 
 ## Detail
@@ -41,7 +41,7 @@ The **Overall** slider (Sparse → Full, default Medium) moves six per-layer sli
 | Rivers & lakes | all rivers, canals, streams and lakes | rivers and large lakes only |
 | Mountains & hills | 34 px mountain spacing, up to 700 hills | 90 px spacing along ridge lines, no hills |
 | Forests & fields | trees every 18 px, field hatching | forest wash only |
-| Settlements & borders | every place rank, admin levels ≤ 10 | cities, towns and the top five villages; no borders |
+| Settlements | every place rank | cities, towns and the top five villages |
 | Names | 80 labels at normal size | 12 labels at 1.6× size |
 
 Detail only filters what is drawn. The cached data is always complete, so moving a slider redraws the current map in about half a second without downloading anything. The rules live in `src/detail.ts`.
@@ -51,8 +51,8 @@ All procedural choices (ink jitter, symbol placement, tree rotation) use a seed 
 ## Departures from the plan
 
 - **Sea.** The plan's Overpass query has no coastline data, so the sea would render as land. The query now also fetches `natural=coastline`. When coastline ways are present, sea areas come from the elevation grid (Terrarium includes bathymetry, so water is below 0 m). Inland depressions don't flood because the sea is drawn only when a coastline exists.
-- **Administrative boundaries** are limited to `admin_level` 5–10. With `out geom`, national and state relations would download their entire outlines, often several megabytes.
-- **Overpass retries.** The public server often answers 429/502/504 when it is at capacity. The app retries twice, after 5 s and then 15 s, and the progress label explains the wait.
+- **A lighter query.** Administrative boundaries are not fetched or drawn, and neither is `landuse=grass` (tiny lawns, nearly invisible as hatching). Lines (waterways, roads, rail) are fetched as ways only, so a river relation can't pull hundreds of kilometres of geometry. Regexes are anchored: unanchored `river` also matched large obsolete `riverbank` polygons. Place areas come back as a single centre point, and the coastline is a one-element existence check. Road `_link` ramps are drawn with their parent class. See `buildOverpassQuery` in `src/overpass.ts`.
+- **Overpass failover.** The plan names only overpass-api.de, which is often at capacity. The app tries a list of European servers in turn: overpass-api.de (Germany), its Finnish mirror lz4.overpass-api.de, and Private.coffee (Austria, which also runs overpass.kumi.systems). It skips to the next server on an overload, timeout or network error, and makes two passes with a 10 s pause between them. A server gets 90 s to start answering. After that a download continues as long as data keeps arriving, so a slow but working mirror isn't cut off mid-stream. The last server that worked is tried first next time. Servers in Russia, China and similar jurisdictions are deliberately excluded. The list is `OVERPASS_SERVERS` in `src/overpass.ts`.
 - **Fonts.** The plan bundles WOFF2 files only, but resvg can't read WOFF2. TTF copies are bundled for the PNG renderer, and the WOFF2 files are used for the page and for embedding in exported SVGs.
 - **Flat terrain.** Elevation bands and hills are skipped when land relief (p92 − p35) is under 12 m. Mountains are skipped when it is under 40 m. Without these limits, percentile thresholds would put "mountains" on tiny bumps in flat cities.
 - **Rectangular maps** use the same pipeline with a rectangular bounding box, clip and neatline. The canvas keeps its longest side at 2048 px, and PNG export scales the longest side to 4096 px. Cache keys and seeds for rectangles are `map:rect:{lat}:{lon}:{w}x{h}` (in km). Circles keep the plan's format.

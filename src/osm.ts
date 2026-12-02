@@ -7,10 +7,23 @@ export type OsmFeature = Feature<Geometry, Props>;
 
 const KM_PER_DEG_LAT = 110.574;
 
-/** Convert Overpass JSON to GeoJSON, keep features touching the map's circle or rectangle, and fix winding for d3. */
-export function overpassToFeatures(raw: unknown, centre: Coordinates, shape: MapShape): FeatureCollection {
+type RawElement = { type: string; tags?: Record<string, string>; nodes?: unknown[]; geometry?: unknown[] };
+
+/**
+ * Convert Overpass JSON to GeoJSON, keep features touching the map's circle or rectangle, and fix
+ * winding for d3. The coastline check comes back as a tag-only way (no geometry), which
+ * osmtogeojson cannot convert, so it is removed and reported as a flag instead.
+ */
+export function overpassToFeatures(
+  raw: unknown,
+  centre: Coordinates,
+  shape: MapShape,
+): { features: FeatureCollection; hasCoastline: boolean } {
   const { halfW, halfH } = halfExtentsKm(shape);
-  const converted = osmtogeojson(raw, { flatProperties: true });
+  const elements = ((raw as { elements?: RawElement[] }).elements ?? []);
+  const isCoastCheck = (e: RawElement) => e.type === 'way' && e.tags?.natural === 'coastline' && !e.geometry;
+  const hasCoastline = elements.some(isCoastCheck);
+  const converted = osmtogeojson({ ...(raw as object), elements: elements.filter((e) => !isCoastCheck(e)) }, { flatProperties: true });
   const kmPerDegLon = 111.32 * Math.cos((centre.lat * Math.PI) / 180);
 
   const features: Feature[] = [];
@@ -28,7 +41,7 @@ export function overpassToFeatures(raw: unknown, centre: Coordinates, shape: Map
 
     features.push({ ...feature, geometry: rewindForD3(feature.geometry) } as Feature);
   }
-  return { type: 'FeatureCollection', features };
+  return { features: { type: 'FeatureCollection', features }, hasCoastline };
 }
 
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
@@ -119,7 +132,6 @@ export type Classified = {
   openLand: Record<OpenLandKind, OsmFeature[]>;
   roads: Record<RoadClass, OsmFeature[]>;
   railways: OsmFeature[];
-  boundaries: OsmFeature[];
   places: Place[];
   peaks: OsmFeature[];
   namedNatural: OsmFeature[];
@@ -142,7 +154,6 @@ export function classify(collection: FeatureCollection): Classified {
     openLand: { meadow: [], grass: [], farmland: [], heath: [], scrub: [], orchard: [], wetland: [] },
     roads: { major: [], minor: [], track: [] },
     railways: [],
-    boundaries: [],
     places: [],
     peaks: [],
     namedNatural: [],
@@ -152,7 +163,9 @@ export function classify(collection: FeatureCollection): Classified {
   for (const raw of collection.features) {
     const f = raw as OsmFeature;
     const p = f.properties ?? {};
-    const { natural, landuse, waterway, highway, railway, place, boundary } = p;
+    const { natural, landuse, waterway, railway, place } = p;
+    // Junction links (`primary_link` …) draw as their parent road class.
+    const highway = roadClass(p.highway);
 
     if (natural === 'coastline') out.hasCoastline = true;
 
@@ -173,7 +186,6 @@ export function classify(collection: FeatureCollection): Classified {
       else if (TRACK.has(highway)) out.roads.track.push(f);
     }
     if (railway === 'rail' && isLine(f)) out.railways.push(f);
-    if (boundary === 'administrative' && isArea(f)) out.boundaries.push(f);
     if (natural === 'peak' && f.geometry.type === 'Point') out.peaks.push(f);
     if (p.name && isArea(f) && (natural === 'wood' || landuse === 'forest' || natural === 'heath' ||
       natural === 'wetland' || natural === 'scrub')) {
@@ -201,6 +213,10 @@ export function classify(collection: FeatureCollection): Classified {
     return true;
   });
   return out;
+}
+
+export function roadClass(highway: string | undefined): string | undefined {
+  return highway?.replace(/_link$/, '');
 }
 
 export function placeOrder(place: Place): number {

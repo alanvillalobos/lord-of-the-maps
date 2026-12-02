@@ -10,7 +10,7 @@ import { drawLabels, labelFrame, placeLabels } from './labels';
 import { Mask, SpacingIndex } from './mask';
 import { drawParchment } from './parchment';
 import { createRandom } from './random';
-import { drawRoutes, drawBoundaries } from './routes';
+import { drawRoutes } from './routes';
 import { drawSettlements, placeSettlements } from './settlements';
 import { analyseTerrain, drawElevationBands, drawRelief, placeRelief } from './terrain';
 import { drawForestWash, drawOpenLand, drawTrees } from './vegetation';
@@ -25,7 +25,6 @@ const LAYER_NAMES = [
   'forest-wash',
   'water',
   'waterways',
-  'boundaries',
   'routes',
   'relief',
   'trees',
@@ -54,6 +53,7 @@ export function renderMap(
 
 function compose(data: MapData, measure: Measure, detail: Detail): { svg: SVGSVGElement; stats: RenderStats } {
   const prefix = `fm${++renderCount}-`;
+  const classified = classify(data.features);
   const proj = createProjection(data);
   const { width, height } = proj;
   const svg = document.createElementNS(SVG_NS, 'svg');
@@ -69,7 +69,7 @@ function compose(data: MapData, measure: Measure, detail: Detail): { svg: SVGSVG
   const ctx: RenderContext = {
     data,
     proj,
-    osm: applyDetail(classify(data.features), detail, proj),
+    osm: applyDetail({ ...classified, hasCoastline: classified.hasCoastline || Boolean(data.hasCoastline) }, detail, proj),
     detail,
     random: createRandom(seedString(data.request.centre, data.request.shape)),
     defs,
@@ -99,10 +99,10 @@ function compose(data: MapData, measure: Measure, detail: Detail): { svg: SVGSVG
 
   const layers = {} as Record<(typeof LAYER_NAMES)[number], SVGGElement>;
   let geoGroup: SVGGElement | null = null;
-  LAYER_NAMES.forEach((name, index) => {
-    const order = index + 1;
+  const unclipped = new Set(['parchment', 'labels', 'decorations']);
+  LAYER_NAMES.forEach((name) => {
     let parent: Element = svg;
-    if (order >= 2 && order <= 11) {
+    if (!unclipped.has(name)) {
       geoGroup ??= el('g', { 'clip-path': `url(#${geoClip})` }, svg);
       parent = geoGroup;
     }
@@ -120,7 +120,6 @@ function compose(data: MapData, measure: Measure, detail: Detail): { svg: SVGSVG
   const forestPath = drawForestWash(ctx, layers['forest-wash']);
   drawWaterAreas(ctx, layers.water, terrain.sea);
   drawWaterways(ctx, layers.waterways);
-  drawBoundaries(ctx, layers.boundaries);
   drawRoutes(ctx, layers.routes);
 
   // Placement order: settlements, then labels, then relief and trees avoid both.

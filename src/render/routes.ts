@@ -13,20 +13,6 @@ const ROAD_STYLE = {
   track: { ink: 1.4, casing: 0, dash: '5 4' },
 } as const;
 
-/** Layer 7: administrative boundaries as a faint dash-dot line. */
-export function drawBoundaries(ctx: RenderContext, layer: SVGGElement): void {
-  if (!ctx.osm.boundaries.length) return;
-  el('path', {
-    d: ctx.proj.path(collection(ctx.osm.boundaries)) ?? '',
-    fill: 'none',
-    stroke: PALETTE.inkSoft,
-    'stroke-width': 1.6,
-    'stroke-dasharray': '12 5 2 5',
-    'stroke-opacity': 0.55,
-    'stroke-linejoin': 'round',
-  }, layer);
-}
-
 function lines(f: OsmFeature): Position[][] {
   if (f.geometry.type === 'LineString') return [f.geometry.coordinates];
   if (f.geometry.type === 'MultiLineString') return f.geometry.coordinates;

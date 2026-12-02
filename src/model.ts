@@ -31,6 +31,8 @@ export type MapData = {
   bounds: Bounds;
   features: FeatureCollection;
   terrain: TerrainGrid;
+  /** OSM has coastline inside the bounds. Absent in bundles cached before it was stored here. */
+  hasCoastline?: boolean;
 };
 
 export const CANVAS_SIZE = 2048;
@@ -112,7 +114,7 @@ export const ERROR_MESSAGES: Record<ErrorCode, string> = {
     'That area is outside the supported range. Maps must lie between 85° north and 85° south and must not cross the 180° meridian.',
   'geocode-rejected': 'The address service refused the request. Wait a moment and try again, or enter coordinates.',
   'overpass-failed':
-    'The OpenStreetMap feature service rejected the request or timed out. It may be busy; try again shortly or use a smaller radius.',
+    'Every OpenStreetMap feature server is busy or not responding right now. Please try again in a few minutes, or use a smaller area.',
   'terrain-failed': 'The elevation tiles could not be downloaded. Check your connection and try again.',
   'render-failed': 'Your browser ran out of memory or could not complete a drawing operation. Try a smaller radius.',
   'export-failed': 'The map could not be exported. Try again, or use the other export format.',
