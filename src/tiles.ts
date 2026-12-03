@@ -491,19 +491,58 @@ function chainCarriageways(pieces: { coords: Position[]; cls: string }[]): { coo
   });
   const used = new Uint8Array(pieces.length);
   const chains: { coords: Position[]; cls: string }[] = [];
+  const kx = Math.cos(((pieces[0]?.coords[0][1] ?? 0) * Math.PI) / 180);
+  /** Unit direction from a to b, with longitude shrunk to match latitude. */
+  const dir = (a: Position, b: Position): [number, number] => {
+    const dx = (b[0] - a[0]) * kx;
+    const dy = b[1] - a[1];
+    const len = Math.hypot(dx, dy) || 1;
+    return [dx / len, dy / len];
+  };
+  /**
+   * Direction over the first ~30 m of `pts` (from its start), so a few metres of jog where pieces
+   * meet don't decide it: the U-turn at a divided street's end is often spread over several tiny pieces.
+   */
+  const reach = 30 / 110_574;
+  const lead = (pts: Position[]): [number, number] => {
+    let k = 1;
+    while (k < pts.length - 1 && Math.hypot((pts[k][0] - pts[0][0]) * kx, pts[k][1] - pts[0][1]) < reach) k++;
+    return dir(pts[0], pts[k]);
+  };
+  /** Direction arriving at the end of `pts`, over its last ~30 m. */
+  const trail = (pts: Position[]): [number, number] => {
+    const [x, y] = lead([...pts].reverse());
+    return [-x, -y];
+  };
   for (let i = 0; i < pieces.length; i++) {
     if (used[i]) continue;
     used[i] = 1;
     const { cls } = pieces[i];
     const coords = [...pieces[i].coords];
-    const next = (map: Map<string, number[]>, at: Position) =>
-      (map.get(key(at)) ?? []).find((j) => !used[j] && pieces[j].cls === cls);
-    for (let j = next(byStart, coords[coords.length - 1]); j !== undefined; j = next(byStart, coords[coords.length - 1])) {
+    // The piece that carries on most nearly straight from `at` (travelling `[ux, uy]`). Where a
+    // divided street ends, its two halves meet at one node; chaining them there would make one
+    // line running out along one half and back along the other, which can never be paired with
+    // a twin and so stays doubled. A join that turns back on itself is never made.
+    const next = (map: Map<string, number[]>, at: Position, [ux, uy]: [number, number], forward: boolean) => {
+      let best: number | undefined;
+      let bestStraight = 0;
+      for (const j of map.get(key(at)) ?? []) {
+        if (used[j] || pieces[j].cls !== cls) continue;
+        const c = pieces[j].coords;
+        const [vx, vy] = forward ? lead(c) : trail(c);
+        const straight = ux * vx + uy * vy;
+        if (straight > bestStraight) [best, bestStraight] = [j, straight];
+      }
+      return best;
+    };
+    const tail = () => trail(coords);
+    for (let j = next(byStart, coords[coords.length - 1], tail(), true); j !== undefined; j = next(byStart, coords[coords.length - 1], tail(), true)) {
       used[j] = 1;
       for (let k = 1; k < pieces[j].coords.length; k++) coords.push(pieces[j].coords[k]);
     }
     const before: Position[] = [];
-    for (let j = next(byEnd, before[0] ?? coords[0]); j !== undefined; j = next(byEnd, before[0] ?? coords[0])) {
+    const head = () => lead(before.length ? [...before, ...coords] : coords);
+    for (let j = next(byEnd, before[0] ?? coords[0], head(), false); j !== undefined; j = next(byEnd, before[0] ?? coords[0], head(), false)) {
       used[j] = 1;
       before.unshift(...pieces[j].coords.slice(0, -1));
     }
