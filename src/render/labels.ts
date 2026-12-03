@@ -7,7 +7,7 @@ import type { MapProjection, Point } from '../projection';
 import type { RenderContext } from './context';
 import { type Box, boxesOverlap, el, length, n, pointAlong, polyline, resample } from './dom';
 import { MIN_EDGE_PEAK, type ReliefGlyph, glyphBox } from './relief';
-import { type SettlementMark, markBox } from './settlements';
+import { type SettlementMark, hasPicture, markBox } from './settlements';
 
 /** Water smaller than this (square px) is too small to carry a name at map scale. */
 const MIN_NAMED_WATER_AREA = 1500;
@@ -37,7 +37,16 @@ type Anchor =
    */
   | { type: 'line'; points: Point[]; curve?: boolean; fallback?: Point };
 
-type Candidate = { text: string; rank: number; population: number; weight: number; style: Style; anchor: Anchor };
+type Candidate = {
+  text: string;
+  rank: number;
+  population: number;
+  weight: number;
+  style: Style;
+  anchor: Anchor;
+  /** Names of pictured settlements are always set when there is room; the name limit skips them. */
+  pictured?: boolean;
+};
 
 export type PlacedLabel = {
   text: string;
@@ -53,7 +62,8 @@ const SETTLEMENT_STYLE: Record<SettlementMark['place']['rank'], Style & { rank: 
   city: { rank: 0, size: 42, italic: false, spacing: 1.5, fill: PALETTE.ink },
   town: { rank: 1, size: 32, italic: false, spacing: 1, fill: PALETTE.ink },
   village: { rank: 3, size: 23, italic: false, spacing: 0.5, fill: PALETTE.ink },
-  hamlet: { rank: 6, size: 18, italic: false, spacing: 0.3, fill: PALETTE.ink },
+  // Hamlets come before peaks, so a fell's name doesn't take the only spot beside a hamlet.
+  hamlet: { rank: 3.8, size: 18, italic: false, spacing: 0.3, fill: PALETTE.ink },
   suburb: { rank: 7, size: 16, italic: false, spacing: 3, fill: PALETTE.inkSoft, upper: true },
   neighbourhood: { rank: 9, size: 15, italic: true, spacing: 0.5, fill: PALETTE.inkSoft },
 };
@@ -160,6 +170,7 @@ function buildCandidates(
       weight: 0,
       style,
       anchor: { type: 'point', x: m.x, y: m.y, gap: m.radius + 4, box: markBox(m) },
+      pictured: hasPicture(m.place.rank),
     });
   }
 
@@ -542,8 +553,11 @@ export function placeLabels(
   const maxLabels = MAX_LABELS[ctx.detail.labels];
 
   const scale = LABEL_SCALE[ctx.detail.labels];
+  // The Names limit trims peaks, streams and other names; settlements the Settlements slider chose
+  // to draw as pictures are always named, so no picture stands nameless.
+  let counted = 0;
   for (const candidate of buildCandidates(ctx, marks, peakGlyphs)) {
-    if (placed.length >= maxLabels) break;
+    if (!candidate.pictured && counted >= maxLabels) continue;
     const c = { ...candidate, style: { ...candidate.style, size: candidate.style.size * scale } };
     const text = c.style.upper ? c.text.toLocaleUpperCase() : c.text;
     if (usedText.has(text)) continue;
@@ -557,6 +571,7 @@ export function placeLabels(
       placed.push({ text, x: attempt.x, y: attempt.y, style: c.style, rotation: attempt.rotation, path: attempt.path });
       placedBoxes.push(...boxes);
       usedText.add(text);
+      if (!c.pictured) counted++;
       for (const box of boxes) ctx.blocked.addBox(box);
       break;
     }

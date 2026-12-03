@@ -143,6 +143,9 @@ function compose(data: MapData, measure: Measure, detail: Detail): { svg: SVGSVG
   const title = layoutTitle(ctx);
   const reserved = [title.box, ...decorationBoxes(ctx), ...(home ? [home] : [])];
   const labels = placeLabels(ctx, marks, peaks, reserved);
+  // A hamlet whose name found no room is left out rather than drawn as a nameless cottage.
+  const named = new Set(labels.map((l) => l.text));
+  const drawn = marks.filter((m) => m.place.rank !== 'hamlet' || m.home || named.has(m.place.name));
   // On rectangular maps the compass and scale sit over the land; keep symbols out from under them.
   for (const box of reserved) ctx.blocked.addBox(box);
   const relief = [...peaks.values(), ...placeRidges(ctx, peaks)];
@@ -150,9 +153,9 @@ function compose(data: MapData, measure: Measure, detail: Detail): { svg: SVGSVG
 
   drawRelief(ctx, layers.relief, relief);
   drawTrees(ctx, layers.trees, forestPath, relief);
-  drawSettlements(ctx, layers.settlements, marks);
+  drawSettlements(ctx, layers.settlements, drawn);
   drawLabels(layers.labels, labels, ctx.id);
   drawDecorations(ctx, layers.decorations, title);
 
-  return { svg, stats: { labels: labels.length, relief: relief.length, settlements: marks.length } };
+  return { svg, stats: { labels: labels.length, relief: relief.length, settlements: drawn.length } };
 }

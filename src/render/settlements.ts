@@ -1,4 +1,5 @@
 import type { Point as GeoPoint } from 'geojson';
+import { DEFAULT_DETAIL, LABEL_SCALE } from '../detail';
 import { PALETTE } from '../model';
 import type { Place } from '../osm';
 import type { Point } from '../projection';
@@ -12,11 +13,16 @@ export type SettlementMark = { place: Place; x: number; y: number; radius: numbe
 /** All settlement marks are drawn at this multiple of their base size. */
 const MARK_SCALE = 1.8;
 
+/**
+ * Sizes at the default Names detail. Each picture stands about as tall as its name's lettering
+ * (0.85–1× the font size), so a cottage doesn't look lost beside its name, nor a castle beside a
+ * small one.
+ */
 const MARK_RADIUS: Record<Place['rank'], number> = {
   city: 19 * MARK_SCALE,
   town: 14 * MARK_SCALE,
-  village: 9 * MARK_SCALE,
-  hamlet: 5.5 * MARK_SCALE,
+  village: 11 * MARK_SCALE,
+  hamlet: 7.2 * MARK_SCALE,
   suburb: 2.6 * MARK_SCALE,
   neighbourhood: 2.2 * MARK_SCALE,
 };
@@ -25,7 +31,7 @@ const MARK_RADIUS: Record<Place['rank'], number> = {
 const HOME_RADIUS = 17 * MARK_SCALE;
 
 /** Pictures (towers, spires, pennants) rise higher above their centre than they reach below. */
-const hasPicture = (rank: Place['rank']) => rank === 'city' || rank === 'town' || rank === 'village' || rank === 'hamlet';
+export const hasPicture = (rank: Place['rank']) => rank === 'city' || rank === 'town' || rank === 'village' || rank === 'hamlet';
 
 export const markBox = (m: SettlementMark): Box => {
   const tall = hasPicture(m.place.rank) || m.home;
@@ -50,7 +56,9 @@ export function placeSettlements(ctx: RenderContext): SettlementMark[] {
       [x, y] = ctx.proj.path.centroid(place.feature);
     }
     if (!Number.isFinite(x) || !Number.isFinite(y) || !ctx.proj.inside(x, y, 6)) continue;
-    const mark: SettlementMark = { place, x, y, radius: MARK_RADIUS[place.rank] };
+    // Pictures grow and shrink with their names, which the Names detail scales.
+    const scale = hasPicture(place.rank) ? LABEL_SCALE[ctx.detail.labels] / LABEL_SCALE[DEFAULT_DETAIL.labels] : 1;
+    const mark: SettlementMark = { place, x, y, radius: MARK_RADIUS[place.rank] * scale };
     // A place right where the home mark goes is named beside the home instead of drawn under it.
     const [hx, hy] = ctx.proj.centre;
     if (ctx.data.request.pinpoint && Math.hypot(x - hx, y - hy) < HOME_RADIUS * 1.2 && !marks.some((m) => m.home)) {

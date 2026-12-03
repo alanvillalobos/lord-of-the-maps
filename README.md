@@ -44,6 +44,8 @@ The **Overall** slider (Sparse → Full, default Medium) moves six per-layer sli
 | Settlements | every place rank | cities, towns and the top five villages |
 | Names | 80 labels at normal size | 12 labels at 1.6× size |
 
+The Names limit doesn't count settlements drawn as pictures (hamlets and up): every one is named, so the Settlements slider decides how many place names appear. A hamlet whose name finds no room is left off the map rather than drawn nameless.
+
 Detail only filters what is drawn. The cached data is always complete, so moving a slider redraws the current map in about half a second without downloading anything. The rules live in `src/detail.ts`.
 
 All procedural choices (ink jitter, symbol placement, tree rotation) use a seed derived from the rounded centre and radius, so the same request always produces the same map.
@@ -83,7 +85,7 @@ The look follows J.R.R. Tolkien's own maps, especially *Wilderland* (1937) and h
 - **No Overpass and no elevation tiles.** The plan's Overpass server was constantly at capacity, so map data now comes from vector tiles (above). The Terrarium elevation tiles are gone too, along with what depended on them: shaded elevation bands, terrain-derived hills and ridges, and sea derived from bathymetry. The sea is now the tiles' own ocean shapes.
 - **No administrative boundaries** are drawn.
 - **One line per road.** Ramps, slip roads and interchange loops are left out. Divided roads (freeways, dual carriageways) are mapped as two one-way carriageways. Each carriageway's pieces are chained, and where two of the same class run side by side (within 60 m) in opposite directions, one is dropped. See `collapseDualCarriageways` in `src/tiles.ts`.
-- **Larger symbols.** Settlement marks are 1.8× their base size and mountains about 1.35× (spacing widened to match).
+- **Larger symbols.** Settlement marks are 1.8× their base size and mountains about 1.35× (spacing widened to match). Village and hamlet pictures are larger again, so each settlement picture stands about as tall as its name's lettering, and pictures scale with the Names detail along with their names.
 - **Hand-drawn style** instead of the plan's tan-faced mountain triangles and cased roads (see *Drawing style*). Trees are not clipped to their forest.
 - **Fonts.** The plan bundles WOFF2 files only, but resvg can't read WOFF2. TTF copies are bundled for the PNG renderer, and the WOFF2 files are used for the page and for embedding in exported SVGs.
 - **Rectangular maps** use the same pipeline with a rectangular bounding box, clip and neatline. The canvas keeps its longest side at 2048 px, and PNG export scales the longest side to 4096 px.
