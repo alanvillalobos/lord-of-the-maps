@@ -8,7 +8,7 @@ import { Mask, SpacingIndex } from './mask';
 import { mulberry32 } from './random';
 import type { Point } from '../projection';
 import type { ReliefGlyph } from './relief';
-import { type PolygonRings, outlineRuns, projectPolygons } from './water';
+import { type PolygonRings, groupAcrossTiles, outlineRuns, projectPolygons } from './water';
 
 const collection = (features: OsmFeature[]): FeatureCollection => ({ type: 'FeatureCollection', features });
 
@@ -202,62 +202,7 @@ export function drawOpenLand(ctx: RenderContext, layer: SVGGElement): void {
  * in one direction.
  */
 function fieldGroups(ctx: RenderContext, features: OsmFeature[]): PolygonRings[][] {
-  const pieces: PolygonRings[] = [];
-  const featureOf: number[] = [];
-  features.forEach((f, fi) => {
-    for (const rings of projectPolygons(ctx, f.geometry)) {
-      pieces.push(rings);
-      featureOf.push(fi);
-    }
-  });
-  const parent = pieces.map((_, i) => i);
-  const find = (i: number): number => {
-    while (parent[i] !== i) i = parent[i] = parent[parent[i]];
-    return i;
-  };
-  const union = (a: number, b: number) => {
-    parent[find(a)] = find(b);
-  };
-  const firstOfFeature = new Map<number, number>();
-  featureOf.forEach((fi, i) => {
-    const first = firstOfFeature.get(fi);
-    if (first === undefined) firstOfFeature.set(fi, i);
-    else union(first, i);
-  });
-
-  // Sample every tile-cut segment; pieces on either side of a cut share the same samples.
-  const owner = new Map<string, number>();
-  const { onTileEdge } = ctx.proj;
-  pieces.forEach((rings, i) => {
-    for (const ring of rings) {
-      for (let k = 1; k < ring.length; k++) {
-        const [ax, ay] = ring[k - 1];
-        const [bx, by] = ring[k];
-        if (!onTileEdge(ax, ay) || !onTileEdge(bx, by)) continue;
-        const vertical = Math.abs(ax - bx) < 0.6;
-        if (!vertical && Math.abs(ay - by) >= 0.6) continue;
-        const steps = Math.max(1, Math.floor(Math.hypot(bx - ax, by - ay) / 3));
-        for (let s = 0; s <= steps; s++) {
-          const x = ax + ((bx - ax) * s) / steps;
-          const y = ay + ((by - ay) * s) / steps;
-          const across = Math.round(vertical ? x : y);
-          const along = Math.round((vertical ? y : x) / 3);
-          for (let d = -1; d <= 1; d++) {
-            const other = owner.get(`${vertical ? 'v' : 'h'}${across + d}:${along}`);
-            if (other !== undefined) union(other, i);
-          }
-          owner.set(`${vertical ? 'v' : 'h'}${across}:${along}`, i);
-        }
-      }
-    }
-  });
-
-  const groups = new Map<number, PolygonRings[]>();
-  pieces.forEach((rings, i) => {
-    const root = find(i);
-    groups.set(root, [...(groups.get(root) ?? []), rings]);
-  });
-  return [...groups.values()];
+  return groupAcrossTiles(ctx, features).map((group) => group.flatMap((f) => projectPolygons(ctx, f.geometry)));
 }
 
 /**

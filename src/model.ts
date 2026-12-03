@@ -106,6 +106,8 @@ export const PALETTE = {
   ink: '#2b2118',
   inkSoft: '#5b4631',
   water: '#aebca9',
+  /** Rivers, canals and streams are inked in dark blue rather than brown-black. */
+  waterInk: '#3b6994',
   forest: '#68775a',
   highland: '#9a8463',
 } as const;

@@ -213,15 +213,29 @@ function land(): void {
   drawForestWash(context(defs, id, [sample.area({ natural: 'wood' }, region)]), layer);
 }
 
+/** A rough oval, for ponds. */
+const blob = (cx: number, cy: number, rx: number, ry: number): Point[] =>
+  Array.from({ length: 12 }, (_, i) => {
+    const a = (i / 12) * Math.PI * 2;
+    const k = 1 + 0.12 * Math.sin(i * 2.3);
+    return [cx + Math.cos(a) * rx * k, cy + Math.sin(a) * ry * k];
+  });
+
 function water(): void {
-  const areas: [string, OsmFeature][] = [
-    ['Lake', sample.area({ natural: 'water' }, region)],
-    ['Coastline', sample.area({ natural: 'water', water: 'ocean' }, [[22, 84], [33, 57], [56, 50], [85, 19], [123, 28], [151, 5], [189, -4], [189, 87]])],
-    ['Drain', sample.area({ natural: 'water' }, [[19, 53], [59, 41], [87, 42], [118, 32], [158, 29], [158, 30.6], [118, 33.6], [87, 43.6], [59, 42.6], [19, 54.6]])],
+  const areas: [string, OsmFeature[]][] = [
+    ['Lake', [sample.area({ natural: 'water' }, region)]],
+    ['Narrow lake', [sample.area({ natural: 'water' }, [[20, 54], [50, 42], [85, 40], [120, 30], [160, 25], [161, 33], [122, 39], [87, 49], [52, 51], [22, 62]])]],
+    ['Ponds', [
+      sample.area({ natural: 'water' }, blob(62, 44, 22, 13)),
+      sample.area({ natural: 'water' }, blob(122, 38, 12, 8)),
+      sample.area({ natural: 'water' }, blob(110, 60, 7, 5)),
+    ]],
+    ['Coastline', [sample.area({ natural: 'water', water: 'ocean' }, [[22, 84], [33, 57], [56, 50], [85, 19], [123, 28], [151, 5], [189, -4], [189, 87]])]],
+    ['Drain', [sample.area({ natural: 'water' }, [[19, 53], [59, 41], [87, 42], [118, 32], [158, 29], [158, 30.6], [118, 33.6], [87, 43.6], [59, 42.6], [19, 54.6]])]],
   ];
-  for (const [label, area] of areas) {
+  for (const [label, features] of areas) {
     const { defs, layer, id } = card('water-specimens', label);
-    const ctx = context(defs, id, [area]);
+    const ctx = context(defs, id, features);
     ctx.water.paint(waterMaskPaths(ctx));
     drawWaterAreas(ctx, layer);
   }

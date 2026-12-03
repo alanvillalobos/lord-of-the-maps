@@ -40,6 +40,57 @@ export function outlineRuns(ctx: RenderContext, ring: Point[]): Point[][] {
   return runs;
 }
 
+/**
+ * Rejoin polygon features that vector tiles cut apart. Pieces that meet along a tile cut (and the
+ * parts of one multipolygon) end up in the same group, so a lake or field is treated as a whole.
+ */
+export function groupAcrossTiles(ctx: RenderContext, features: OsmFeature[]): OsmFeature[][] {
+  const parent = features.map((_, i) => i);
+  const find = (i: number): number => {
+    while (parent[i] !== i) i = parent[i] = parent[parent[i]];
+    return i;
+  };
+  const union = (a: number, b: number) => {
+    parent[find(a)] = find(b);
+  };
+
+  // Sample every tile-cut segment; pieces on either side of a cut share the same samples.
+  const owner = new Map<string, number>();
+  const { onTileEdge } = ctx.proj;
+  features.forEach((f, i) => {
+    for (const rings of projectPolygons(ctx, f.geometry)) {
+      for (const ring of rings) {
+        for (let k = 1; k < ring.length; k++) {
+          const [ax, ay] = ring[k - 1];
+          const [bx, by] = ring[k];
+          if (!onTileEdge(ax, ay) || !onTileEdge(bx, by)) continue;
+          const vertical = Math.abs(ax - bx) < 0.6;
+          if (!vertical && Math.abs(ay - by) >= 0.6) continue;
+          const steps = Math.max(1, Math.floor(Math.hypot(bx - ax, by - ay) / 3));
+          for (let s = 0; s <= steps; s++) {
+            const x = ax + ((bx - ax) * s) / steps;
+            const y = ay + ((by - ay) * s) / steps;
+            const across = Math.round(vertical ? x : y);
+            const along = Math.round((vertical ? y : x) / 3);
+            for (let d = -1; d <= 1; d++) {
+              const other = owner.get(`${vertical ? 'v' : 'h'}${across + d}:${along}`);
+              if (other !== undefined) union(other, i);
+            }
+            owner.set(`${vertical ? 'v' : 'h'}${across}:${along}`, i);
+          }
+        }
+      }
+    }
+  });
+
+  const groups = new Map<number, OsmFeature[]>();
+  features.forEach((f, i) => {
+    const root = find(i);
+    groups.set(root, [...(groups.get(root) ?? []), f]);
+  });
+  return [...groups.values()];
+}
+
 /** Outline path data for polygon features, without tile seams. */
 export function outlinePath(ctx: RenderContext, features: OsmFeature[]): string {
   let d = '';
@@ -119,30 +170,42 @@ function rippleLines(ctx: RenderContext, ring: Point[], isHole: boolean, offset:
 }
 
 /** Water areas narrower than this on average (px) are drawn without an ink outline. */
-const NARROW_WATER = 3;
-/** A tile-cut sliver of a larger water body this big (px²) or more keeps its outline, to match the rest. */
-const NARROW_PIECE_AREA = 2000;
+const NARROW_WATER = 10;
+/** Ponds smaller than this (px²) are drawn without an ink outline too. */
+const SMALL_WATER = 1200;
 
-/** Whether a water area is a thin channel: its mean width (2 × area ÷ perimeter) is under NARROW_WATER. */
-function isNarrowWater(ctx: RenderContext, f: OsmFeature): boolean {
-  if (f.properties.water === 'ocean') return false;
-  const area = ctx.proj.path.area(f);
-  if (f.properties.tile_piece === 'yes' && area >= NARROW_PIECE_AREA) return false;
-  const perimeter = ctx.proj.path.measure(f);
-  return perimeter > 0 && (2 * area) / perimeter < NARROW_WATER;
+/**
+ * Whether a whole water body (all its tile pieces together) is drawn without an outline: a pond,
+ * or a thin channel or narrow lake whose mean width (2 × area ÷ shoreline) is under NARROW_WATER.
+ * Tile cuts don't count as shoreline.
+ */
+function isNarrowWater(ctx: RenderContext, body: OsmFeature[]): boolean {
+  if (body.some((f) => f.properties.water === 'ocean')) return false;
+  const area = body.reduce((sum, f) => sum + ctx.proj.path.area(f), 0);
+  if (area < SMALL_WATER) return true;
+  let shore = 0;
+  for (const f of body) {
+    for (const rings of projectPolygons(ctx, f.geometry)) {
+      for (const ring of rings) for (const run of outlineRuns(ctx, ring)) shore += length(run);
+    }
+  }
+  return shore > 0 && (2 * area) / shore < NARROW_WATER;
 }
 
 /** Water bodies: lakes, reservoirs, wide rivers and the sea, each piece cut at tile edges. */
 export function drawWaterAreas(ctx: RenderContext, layer: SVGGElement): void {
   if (!ctx.osm.waterAreas.length) return;
-  const narrow = ctx.osm.waterAreas.filter((f) => isNarrowWater(ctx, f));
-  const water = ctx.osm.waterAreas.filter((f) => !narrow.includes(f));
-  // Ditches, drains and thin channels: an inked outline would swallow them into a black squiggle,
-  // so they are drawn in water blue alone, widened a little so they still read.
+  const narrow: OsmFeature[] = [];
+  const water: OsmFeature[] = [];
+  for (const body of groupAcrossTiles(ctx, ctx.osm.waterAreas)) (isNarrowWater(ctx, body) ? narrow : water).push(...body);
+  // Ponds, narrow lakes, drains and thin channels: an inked outline would swallow them into a black
+  // squiggle, so they are drawn in water blue alone, widened a little along the shore (not along
+  // tile cuts, where the widening would stick out as a bar) so they still read.
   if (narrow.length) {
+    el('path', { d: ctx.proj.path(collection(narrow)) ?? '', fill: PALETTE.water }, layer);
     el('path', {
-      d: ctx.proj.path(collection(narrow)) ?? '',
-      fill: PALETTE.water,
+      d: outlinePath(ctx, narrow),
+      fill: 'none',
       stroke: PALETTE.water,
       'stroke-width': 2.4,
       'stroke-linejoin': 'round',
@@ -189,7 +252,7 @@ const WATERWAY_STYLE = {
   stream: { under: 3, over: 0.9 },
 } as const;
 
-/** Layer 6: rivers, canals and streams as a pale water stroke beneath a narrower ink stroke. */
+/** Layer 6: rivers, canals and streams as a pale water stroke beneath a narrower dark-blue stroke. */
 export function drawWaterways(ctx: RenderContext, layer: SVGGElement): void {
   for (const kind of ['stream', 'canal', 'river'] as const) {
     const features = ctx.osm.waterways[kind];
@@ -198,7 +261,7 @@ export function drawWaterways(ctx: RenderContext, layer: SVGGElement): void {
     const style = WATERWAY_STYLE[kind];
     const common = { d, fill: 'none', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' };
     el('path', { ...common, stroke: PALETTE.water, 'stroke-width': style.under }, layer);
-    el('path', { ...common, stroke: PALETTE.ink, 'stroke-width': style.over }, layer);
+    el('path', { ...common, stroke: PALETTE.waterInk, 'stroke-width': style.over }, layer);
   }
 }
 
