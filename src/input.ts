@@ -171,7 +171,7 @@ export function seedString(centre: Coordinates, shape: MapShape): string {
  * Bump when the cached feature data changes shape, so stale bundles are refetched.
  * v2: vector tiles. v3: no ramps, divided roads collapsed to one line.
  */
-export const MAP_CACHE_VERSION = 'v3';
+export const MAP_CACHE_VERSION = 'v4';
 
 export function mapCacheKey(centre: Coordinates, shape: MapShape): string {
   return `map:${MAP_CACHE_VERSION}:${shape.kind}:${seedString(centre, shape)}`;

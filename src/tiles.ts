@@ -162,7 +162,38 @@ export async function fetchMapFeatures(
   await Promise.all(Array.from({ length: Math.min(CONCURRENCY, tiles.length) }, worker));
 
   const all = collapseDualCarriageways(stitchLines(decoded.flat(), zoom));
-  return { features: { type: 'FeatureCollection', features: keepInside(all, centre, shape) }, zoom };
+  const inside = keepInside(all, centre, shape);
+  // Detailed tiles name only nearby water; the names of large bays and seas come from a few
+  // regional tiles. Their name lines often run beyond the map, so they skip the inside filter.
+  const known = new Set(inside.map((f) => f.properties?.water_label && f.properties.name).filter(Boolean));
+  const seaNames = (await fetchSeaNames(bounds, zoom)).filter((f) => !known.has(f.properties?.name));
+  return { features: { type: 'FeatureCollection', features: [...inside, ...seaNames] }, zoom };
+}
+
+/** Zoom of the regional tiles that carry the names of large bays and seas. */
+const REGIONAL_ZOOM = 10;
+const SEA_LABELS = new Set(['bay', 'ocean', 'sea', 'strait']);
+
+/**
+ * Name lines of bays and seas from the 1–4 regional tiles covering the map. These are extras:
+ * a tile that cannot be fetched is skipped rather than failing the map.
+ */
+async function fetchSeaNames(bounds: Bounds, zoom: number): Promise<Feature[]> {
+  if (zoom <= REGIONAL_ZOOM) return [];
+  const tiles = tilesFor(bounds, REGIONAL_ZOOM);
+  const pieces = await Promise.all(tiles.map(async (tile) => {
+    for (const source of TILE_SOURCES) {
+      try {
+        const bytes = await fetchTileFrom(source, tile);
+        return bytes ? decodeTile(bytes, tile) : [];
+      } catch {
+        // Try the next source.
+      }
+    }
+    return [];
+  }));
+  const names = pieces.flat().filter((f) => SEA_LABELS.has(String(f.properties?.water_label)) && f.geometry.type !== 'Point');
+  return stitchLines(names, REGIONAL_ZOOM);
 }
 
 // ---------------------------------------------------------------------------------------------

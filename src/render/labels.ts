@@ -27,7 +27,8 @@ export function labelFrame(proj: MapProjection): Box {
 type Style = { size: number; italic: boolean; spacing: number; fill: string; upper?: boolean };
 
 type Anchor =
-  | { type: 'point'; x: number; y: number; gap: number }
+  /** `box`: the symbol's footprint; the name is set just outside it rather than `gap` from the point. */
+  | { type: 'point'; x: number; y: number; gap: number; box?: Box }
   | { type: 'area'; x: number; y: number }
   /** `curve`: the name bends along the line (rivers); otherwise it is set straight beside it. */
   /**
@@ -76,6 +77,72 @@ function longestLine(features: OsmFeature[], ctx: RenderContext): Point[] {
   return best;
 }
 
+/** Distance from a point to a polyline. */
+function distanceToLine(x: number, y: number, line: Point[]): number {
+  let best = Infinity;
+  for (let i = 1; i < line.length; i++) {
+    const [ax, ay] = line[i - 1];
+    const [bx, by] = line[i];
+    const dx = bx - ax;
+    const dy = by - ay;
+    const t = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy || 1)));
+    best = Math.min(best, Math.hypot(x - ax - t * dx, y - ay - t * dy));
+  }
+  return best;
+}
+
+/**
+ * The open water on the map nearest a name line that lies off the map: a point well inside the
+ * map whose surroundings are all water. Seas and bays may be named anywhere on their own (sea)
+ * water; lakes only within about a quarter of the canvas of their line.
+ */
+function projectedLines(ctx: RenderContext, f: OsmFeature): Point[][] {
+  const g = f.geometry;
+  const parts = g.type === 'LineString' ? [g.coordinates] : g.type === 'MultiLineString' ? g.coordinates : [];
+  return parts.map((part) => part.map(([lon, lat]) => ctx.proj.project(lon, lat)));
+}
+
+function nearestOpenWater(ctx: RenderContext, f: OsmFeature, sea: boolean): Point | null {
+  const lines = projectedLines(ctx, f);
+  if (!lines.length) return null;
+  // Other off-map seas and bays: a spot nearer one of their name lines is that water's, not this
+  // one's. (Water named on the map itself is labelled along its own line and doesn't compete.)
+  const isSea = (o: OsmFeature) => ['bay', 'ocean', 'sea', 'strait'].includes(o.properties.water_label ?? '');
+  const rivals = ctx.osm.waterLabels
+    .filter((o) => isSea(o) && o.geometry.type !== 'Point' && o.properties.name !== f.properties.name)
+    .map((o) => projectedLines(ctx, o))
+    .filter((ls) => !ls.some((line) => line.some(([x, y]) => ctx.proj.inside(x, y, 20))))
+    .flat();
+  const { width, height } = ctx.proj;
+  // Bays are often only a strip along the map's rim, so "open" asks for little room.
+  const reach = 16;
+  const limit = sea ? Infinity : Math.max(width, height) / 4;
+  const spots: { p: Point; d: number }[] = [];
+  for (let y = reach; y < height - reach; y += 8) {
+    for (let x = reach; x < width - reach; x += 8) {
+      if (!ctx.proj.inside(x, y, 24) || !ctx.water.at(x, y)) continue;
+      let open = true;
+      for (let k = 0; k < 8 && open; k++) {
+        const a = (k / 8) * Math.PI * 2;
+        open = ctx.water.at(x + Math.cos(a) * reach, y + Math.sin(a) * reach);
+      }
+      if (!open) continue;
+      const d = Math.min(...lines.map((line) => distanceToLine(x, y, line)));
+      if (d >= limit || rivals.some((line) => distanceToLine(x, y, line) < d)) continue;
+      spots.push({ p: [x, y], d });
+    }
+  }
+  spots.sort((a, b) => a.d - b.d);
+  if (!sea) return spots[0]?.p ?? null;
+  // A sea's name goes only on sea water, never on a lake or reservoir that happens to be nearer.
+  const seaWater = ctx.osm.waterAreas.filter((w) => w.properties.water === 'ocean');
+  for (const { p } of spots.slice(0, 200)) {
+    const lonLat = ctx.proj.projection.invert?.(p);
+    if (lonLat && seaWater.some((w) => geoContains(w, lonLat))) return p;
+  }
+  return null;
+}
+
 function buildCandidates(
   ctx: RenderContext,
   marks: SettlementMark[],
@@ -92,7 +159,7 @@ function buildCandidates(
       population: m.place.population,
       weight: 0,
       style,
-      anchor: { type: 'point', x: m.x, y: m.y, gap: m.radius + 4 },
+      anchor: { type: 'point', x: m.x, y: m.y, gap: m.radius + 4, box: markBox(m) },
     });
   }
 
@@ -183,7 +250,23 @@ function buildCandidates(
       // A centre line through a lake: set the name along it, sized to the lake. On smaller-scale
       // maps the line is often shorter than the name, which is then centred on the lake instead.
       const points = longestLine([f], ctx);
-      if (points.length < 2) continue;
+      if (points.length < 2) {
+        // The line runs through water beyond the map's edge (a bay seen only at its margin): name
+        // the nearest open water that is on the map instead.
+        const sea = ['bay', 'ocean', 'sea', 'strait'].includes(f.properties.water_label ?? '');
+        const spot = nearestOpenWater(ctx, f, sea);
+        if (spot) {
+          out.push({
+            text: f.properties.name!,
+            rank: sea ? 1.5 : 2.5,
+            population: 0,
+            weight: 0,
+            style: { size: sea ? 24 : 18, italic: true, spacing: sea ? 3 : 1.5, fill: PALETTE.inkSoft },
+            anchor: { type: 'area', x: spot[0], y: spot[1] },
+          });
+        }
+        continue;
+      }
       const lineLength = length(points);
       const name = f.properties.name!;
       const size = Math.max(18, Math.min(24, (lineLength / name.length) * 1.5));
@@ -359,7 +442,24 @@ function attempts(c: Candidate, w: number, ctx: RenderContext): Attempt[] {
   const at = (x: number, base: number): Attempt => ({ x, y: base, box: { x0: x, y0: base - ascent, x1: x + w, y1: base + descent } });
 
   if (c.anchor.type === 'point') {
-    const { x, y, gap } = c.anchor;
+    const { x, y, gap, box } = c.anchor;
+    if (box) {
+      // Settlement pictures are taller than wide and stand above their point: set the name just
+      // clear of the picture on each side, centred on it, then at its corners.
+      const g = 3;
+      const cx = (box.x0 + box.x1) / 2;
+      const midY = (box.y0 + box.y1) / 2 + (ascent - descent) / 2;
+      return [
+        at(box.x1 + g, midY),
+        at(box.x0 - g - w, midY),
+        at(cx - w / 2, box.y1 + g + ascent),
+        at(cx - w / 2, box.y0 - g - descent),
+        at(box.x1 + g, box.y1 + ascent * 0.3),
+        at(box.x1 + g, box.y0 + ascent * 0.7),
+        at(box.x0 - g - w, box.y1 + ascent * 0.3),
+        at(box.x0 - g - w, box.y0 + ascent * 0.7),
+      ];
+    }
     const mid = y + (ascent - descent) / 2;
     const d = gap * 0.75;
     return [

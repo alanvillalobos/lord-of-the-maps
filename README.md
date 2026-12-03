@@ -68,6 +68,8 @@ The look follows J.R.R. Tolkien's own maps, especially *Wilderland* (1937) and h
 
 **Tile zoom.** A map uses zoom 14, the most detailed, unless that needs more than 300 tiles. Large maps then step down to zoom 13 or lower, which drops some small paths and streams. A 5-mile map is about 90 tiles, roughly 2 MB.
 
+**Bay and sea names.** Detailed tiles name only nearby water, so the 1–4 zoom-10 tiles covering the map are also fetched, for the names of large bays and seas only. When a name's line runs beyond the map (a bay seen only at the rim), the name is set on the nearest open sea water on the map. Water nearer another off-map bay's line is left to that bay. If these extra tiles fail, the map is drawn without those names.
+
 **Tile edges.** Shapes are clipped exactly at tile edges so neighbouring tiles abut instead of overlapping. Outlines and shore ripples skip those artificial cut lines. Lines cut at tile edges are rejoined (ends within about 3 m), so rivers and lakes keep one label.
 
 **Mountains.** Mountains come from OSM itself, not elevation data. Every mapped peak gets a glyph sized by its recorded height relative to the map's other peaks. The lowest third become hills. Named ridges and arêtes get a chain of glyphs. Peaks are placed before labels, so each summit's name sits beside its own mountain.
@@ -85,7 +87,7 @@ The look follows J.R.R. Tolkien's own maps, especially *Wilderland* (1937) and h
 - **Hand-drawn style** instead of the plan's tan-faced mountain triangles and cased roads (see *Drawing style*). Trees are not clipped to their forest.
 - **Fonts.** The plan bundles WOFF2 files only, but resvg can't read WOFF2. TTF copies are bundled for the PNG renderer, and the WOFF2 files are used for the page and for embedding in exported SVGs.
 - **Rectangular maps** use the same pipeline with a rectangular bounding box, clip and neatline. The canvas keeps its longest side at 2048 px, and PNG export scales the longest side to 4096 px.
-- **Cache keys** are `map:v3:{circle|rect}:{seed}` (`MAP_CACHE_VERSION` in `src/input.ts`). Bundles cached under older versions are deleted on startup.
+- **Cache keys** are `map:v4:{circle|rect}:{seed}` (`MAP_CACHE_VERSION` in `src/input.ts`). Bundles cached under older versions are deleted on startup.
 - **Streams don't block symbols.** Mountains and trees avoid rivers, canals, lakes and sea, but not streams.
 - **Miles.** Inputs, the title, the scale bar, neatline graduations and export filenames use miles. The limits stay within the plan's metric caps: 15 mi ≈ 24.1 km radius.
 - **Path clipping.** All geographic paths are clipped to the canvas (d3 `clipExtent`), which keeps resvg from allocating huge buffers during PNG export.
