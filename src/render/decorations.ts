@@ -284,11 +284,14 @@ function drawCompass(ctx: RenderContext, layer: SVGGElement): void {
   }
   el('path', { d: ticks, stroke: PALETTE.ink, 'stroke-width': 0.8 }, g);
 
+  // Each point is a kite: centre, two shoulders, tip. The shoulders sit on the bisectors 45° to
+  // either side, so neighbouring points share an edge instead of overlapping at the hub.
   const point = (angleDeg: number, len: number, halfWidth: number) => {
     const a = ((angleDeg - 90) * Math.PI) / 180;
     const tip: Point = [cx + Math.cos(a) * len, cy + Math.sin(a) * len];
-    const left: Point = [cx + Math.cos(a - Math.PI / 2) * halfWidth, cy + Math.sin(a - Math.PI / 2) * halfWidth];
-    const right: Point = [cx + Math.cos(a + Math.PI / 2) * halfWidth, cy + Math.sin(a + Math.PI / 2) * halfWidth];
+    const s = halfWidth * Math.SQRT2;
+    const left: Point = [cx + Math.cos(a - Math.PI / 4) * s, cy + Math.sin(a - Math.PI / 4) * s];
+    const right: Point = [cx + Math.cos(a + Math.PI / 4) * s, cy + Math.sin(a + Math.PI / 4) * s];
     const centre: Point = [cx, cy];
     el('path', { d: polyline([centre, left, tip], true), fill: PALETTE.parchment, stroke: PALETTE.ink, 'stroke-width': 1.3, 'stroke-linejoin': 'round' }, g);
     el('path', { d: polyline([centre, tip, right], true), fill: PALETTE.ink, stroke: PALETTE.ink, 'stroke-width': 1.3, 'stroke-linejoin': 'round' }, g);
