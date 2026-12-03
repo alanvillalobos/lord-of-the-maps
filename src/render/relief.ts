@@ -49,6 +49,15 @@ function tryPlaceFactory(ctx: RenderContext, glyphs: ReliefGlyph[], stream: stri
   };
 }
 
+/** Smallest size a summit near the rim is shrunk to before it is left undrawn. */
+export const MIN_EDGE_PEAK = 20;
+
+/** The largest size, up to `size`, at which a glyph at (x, y) fits inside the map; null if none does. */
+function fitInside(ctx: RenderContext, x: number, y: number, size: number): number | null {
+  for (let s = size; s >= MIN_EDGE_PEAK; s *= 0.85) if (ctx.proj.inside(x, y, s * 0.7)) return s;
+  return ctx.proj.inside(x, y, MIN_EDGE_PEAK * 0.7) ? MIN_EDGE_PEAK : null;
+}
+
 const elevation = (f: OsmFeature) => {
   const v = Number.parseFloat(f.properties.ele ?? '');
   return Number.isFinite(v) ? v : null;
@@ -77,9 +86,11 @@ export function placePeaks(ctx: RenderContext): Map<OsmFeature, ReliefGlyph> {
     const t = ele === null || range < 1 ? 0.5 : (ele - lo) / range;
     // The lowest third of the map's summits read better as hills, when the map has real relief.
     const hill = range >= 150 && t < 0.33;
-    const glyph = hill
-      ? tryPlace('hill', x, y, HILL, mountainSpacing * 0.7, true)
-      : tryPlace('mountain', x, y, MIN_MOUNTAIN + (MAX_MOUNTAIN - MIN_MOUNTAIN) * t, mountainSpacing, true);
+    // Near the map's edge a summit is drawn smaller, so it still fits inside the rim with its name.
+    const fitted = fitInside(ctx, x, y, hill ? HILL : MIN_MOUNTAIN + (MAX_MOUNTAIN - MIN_MOUNTAIN) * t);
+    const glyph = fitted === null ? null : hill
+      ? tryPlace('hill', x, y, fitted, mountainSpacing * 0.7, true)
+      : tryPlace('mountain', x, y, fitted, mountainSpacing, true);
     if (glyph) placed.set(peak, glyph);
   }
   return placed;

@@ -6,7 +6,7 @@ import type { OsmFeature } from '../osm';
 import type { MapProjection, Point } from '../projection';
 import type { RenderContext } from './context';
 import { type Box, boxesOverlap, el, length, n, pointAlong, polyline, resample } from './dom';
-import { type ReliefGlyph, glyphBox } from './relief';
+import { MIN_EDGE_PEAK, type ReliefGlyph, glyphBox } from './relief';
 import { type SettlementMark, markBox } from './settlements';
 
 /** Water smaller than this (square px) is too small to carry a name at map scale. */
@@ -211,9 +211,10 @@ function buildCandidates(
     if (!name) continue;
     const [lon, lat] = (f.geometry as GeoPoint).coordinates;
     const [x, y] = proj.project(lon, lat);
-    if (!proj.inside(x, y, 10)) continue;
-    // Set the name clear of the peak's own mountain symbol.
+    // Set the name clear of the peak's own mountain symbol. A summit too near the rim for even a
+    // small mountain goes unnamed, rather than naming a spot with nothing drawn there.
     const glyph = peakGlyphs.get(f);
+    if (!glyph && !proj.inside(x, y, MIN_EDGE_PEAK * 0.7)) continue;
     out.push({
       text: name,
       rank: 4,

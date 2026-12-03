@@ -72,7 +72,7 @@ The look follows J.R.R. Tolkien's own maps, especially *Wilderland* (1937) and h
 
 **Tile edges.** Shapes are clipped exactly at tile edges so neighbouring tiles abut instead of overlapping. Outlines and shore ripples skip those artificial cut lines. Lines cut at tile edges are rejoined (ends within about 3 m), so rivers and lakes keep one label.
 
-**Mountains.** Mountains come from OSM itself, not elevation data. Every mapped peak gets a glyph sized by its recorded height relative to the map's other peaks. The lowest third become hills. Named ridges and arêtes get a chain of glyphs. Peaks are placed before labels, so each summit's name sits beside its own mountain.
+**Mountains.** Mountains come from OSM itself, not elevation data. Every mapped peak gets a glyph sized by its recorded height relative to the map's other peaks. The lowest third become hills. Summits near the map's edge are drawn smaller so they fit inside the rim, and a summit too close to the rim even for that is left unnamed, so no name stands beside empty ground. Named ridges and arêtes get a chain of glyphs. Peaks are placed before labels, so each summit's name sits beside its own mountain.
 
 **Address lookup** still uses Nominatim.
 
