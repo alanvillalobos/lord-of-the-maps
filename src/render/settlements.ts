@@ -91,9 +91,13 @@ type Pen = {
   w: number;
 };
 
-/** A closed shape filled with parchment (or ink) and outlined, drawn freehand. */
+/**
+ * A closed shape filled with parchment (or ink) and outlined, drawn freehand. A translucent fill
+ * is a wash over solid parchment, so whatever lies beneath doesn't show through.
+ */
 function shape(pen: Pen, pts: Point[], fill: string = PALETTE.parchment, fillOpacity = 1): void {
   const hand = handPoints(pts, pen.rnd, { jitter: pen.w * 0.18, wobble: pen.w * 0.2, step: 3, closed: true });
+  if (fillOpacity < 1) el('path', { d: polyline(hand, true), fill: PALETTE.parchment }, pen.layer);
   el('path', {
     d: polyline(hand, true),
     fill,
@@ -265,15 +269,13 @@ export function drawHome(layer: SVGGElement, x: number, y: number, rnd: () => nu
   const r = HOME_RADIUS;
   const pen: Pen = { layer, rnd, w: 2.4 };
   const base = y + r * 0.6;
-  // A pale backing so roads and rivers passing underneath don't cut through the picture.
-  el('ellipse', { cx: n(x), cy: n(y - r * 0.05), rx: n(r * 1.25), ry: n(r * 0.95), fill: PALETTE.parchment, 'fill-opacity': 0.8 }, layer);
   // Chimney behind the hill's crest, and its smoke.
   const cx = x + r * 0.45;
   shape(pen, [[cx - r * 0.09, base - r * 0.7], [cx - r * 0.09, base - r * 1.02], [cx + r * 0.09, base - r * 1.02], [cx + r * 0.09, base - r * 0.7]], PALETTE.ink);
   const smoke: Point[] = [];
   for (let k = 0; k <= 8; k++) smoke.push([cx + Math.sin(k * 0.9) * r * 0.08 + k * r * 0.03, base - r * 1.08 - k * r * 0.05]);
   stroke(pen, smoke, 1.5);
-  // The mound: a thin wash of ink over the parchment backing, so it uses only palette colours.
+  // The mound: a thin wash of ink over solid parchment, so it uses only palette colours.
   const hill: Point[] = [];
   for (let k = 0; k <= 12; k++) {
     const t = k / 12;
