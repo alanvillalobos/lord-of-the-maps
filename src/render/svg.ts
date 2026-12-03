@@ -11,7 +11,7 @@ import { Mask, SpacingIndex } from './mask';
 import { drawParchment } from './parchment';
 import { createRandom } from './random';
 import { drawRoutes } from './routes';
-import { drawSettlements, placeSettlements } from './settlements';
+import { drawSettlements, homeBox, placeSettlements } from './settlements';
 import { drawRelief, glyphBox, placePeaks, placeRidges } from './relief';
 import { drawForestWash, drawOpenLand, drawTrees } from './vegetation';
 import { drawWaterAreas, drawWaterways, waterMaskPaths } from './water';
@@ -135,9 +135,13 @@ function compose(data: MapData, measure: Measure, detail: Detail): { svg: SVGSVG
   // Placement order: settlements, then peaks, then names (clear of both), then ridge mountains and
   // trees in the space that is left.
   const marks = placeSettlements(ctx);
+  // The home mark at the centre keeps names, mountains and trees clear of it.
+  // (When a settlement stands at the centre, its mark already covers the home.)
+  const home = marks.some((m) => m.home) ? null : homeBox(ctx);
+  if (home) ctx.blocked.addBox(home);
   const peaks = placePeaks(ctx);
   const title = layoutTitle(ctx);
-  const reserved = [title.box, ...decorationBoxes(ctx)];
+  const reserved = [title.box, ...decorationBoxes(ctx), ...(home ? [home] : [])];
   const labels = placeLabels(ctx, marks, peaks, reserved);
   // On rectangular maps the compass and scale sit over the land; keep symbols out from under them.
   for (const box of reserved) ctx.blocked.addBox(box);
@@ -146,7 +150,7 @@ function compose(data: MapData, measure: Measure, detail: Detail): { svg: SVGSVG
 
   drawRelief(ctx, layers.relief, relief);
   drawTrees(ctx, layers.trees, forestPath);
-  drawSettlements(layers.settlements, marks);
+  drawSettlements(ctx, layers.settlements, marks);
   drawLabels(layers.labels, labels, ctx.id);
   drawDecorations(ctx, layers.decorations, title);
 

@@ -149,20 +149,20 @@ function summary(data: MapData, stats: RenderStats): string {
 // ---------------------------------------------------------------------------------------------
 // Generation
 
-async function loadMapData(centre: Coordinates, shape: MapShape, displayName: string): Promise<MapData> {
+async function loadMapData(centre: Coordinates, shape: MapShape, displayName: string, pinpoint: boolean): Promise<MapData> {
   const bounds = computeBounds(centre, shape);
   const key = mapCacheKey(centre, shape);
   const cached = await cacheGet<MapData>(key);
   if (cached) {
     setProgress('Unrolling the cached chart…');
-    return { ...cached, request: { centre, shape, displayName } };
+    return { ...cached, request: { centre, shape, displayName, pinpoint } };
   }
 
   setProgress('Gathering rivers, roads and settlements…');
   const { features, zoom } = await fetchMapFeatures(bounds, centre, shape, (done, total, source) =>
     setProgress(`Gathering rivers, roads and settlements from ${source}… (${done} of ${total} tiles)`),
   );
-  const data: MapData = { request: { centre, shape, displayName }, bounds, features, tileZoom: zoom };
+  const data: MapData = { request: { centre, shape, displayName, pinpoint }, bounds, features, tileZoom: zoom };
   await cacheSet(key, data, 7 * DAY_MS);
   return data;
 }
@@ -178,16 +178,18 @@ async function generate(): Promise<void> {
     const input = parseInput(values);
     let centre: Coordinates;
     let displayName: string;
+    let pinpoint: boolean;
     if (input.kind === 'address') {
       setProgress('Seeking the place…');
-      ({ centre, displayName } = await geocodeAddress(input.address));
+      ({ centre, displayName, pinpoint } = await geocodeAddress(input.address));
     } else {
       centre = input.centre;
       displayName = formatCoordinates(centre);
+      pinpoint = true;
     }
     computeBounds(centre, input.shape); // validate before any network traffic
 
-    const data = await loadMapData(centre, input.shape, displayName);
+    const data = await loadMapData(centre, input.shape, displayName, pinpoint);
     await draw(data);
   } catch (error) {
     showError(error);

@@ -2,7 +2,10 @@ import { DAY_MS, cacheGet, cacheSet } from './cache';
 import { normalizeAddress } from './input';
 import { type Coordinates, MapError } from './model';
 
-export type GeocodeResult = { centre: Coordinates; displayName: string };
+export type GeocodeResult = { centre: Coordinates; displayName: string; pinpoint: boolean };
+
+/** Nominatim's place_rank for buildings, house numbers and points of interest. */
+const PINPOINT_RANK = 28;
 
 const ENDPOINT = 'https://nominatim.openstreetmap.org/search';
 const MIN_INTERVAL_MS = 1000;
@@ -14,7 +17,8 @@ const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 export async function geocodeAddress(address: string): Promise<GeocodeResult> {
   const key = `geocode:${normalizeAddress(address)}`;
   const cached = await cacheGet<GeocodeResult>(key);
-  if (cached) return cached;
+  // Results cached before `pinpoint` existed are looked up again.
+  if (cached && cached.pinpoint !== undefined) return cached;
 
   const wait = lastRequestAt + MIN_INTERVAL_MS - Date.now();
   if (wait > 0) await sleep(wait);
@@ -37,7 +41,7 @@ export async function geocodeAddress(address: string): Promise<GeocodeResult> {
   }
   if (!Array.isArray(results) || results.length === 0) throw new MapError('address-not-found');
 
-  const first = results[0] as { lat?: string; lon?: string; display_name?: string };
+  const first = results[0] as { lat?: string; lon?: string; display_name?: string; place_rank?: number };
   const lat = Number(first.lat);
   const lon = Number(first.lon);
   if (!Number.isFinite(lat) || !Number.isFinite(lon)) throw new MapError('address-not-found');
@@ -45,6 +49,7 @@ export async function geocodeAddress(address: string): Promise<GeocodeResult> {
   const result: GeocodeResult = {
     centre: { lat, lon },
     displayName: first.display_name?.trim() || address,
+    pinpoint: Number(first.place_rank) >= PINPOINT_RANK,
   };
   await cacheSet(key, result, 30 * DAY_MS);
   return result;

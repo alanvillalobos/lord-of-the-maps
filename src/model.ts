@@ -10,6 +10,11 @@ export type MapRequest = {
   centre: Coordinates;
   shape: MapShape;
   displayName: string;
+  /**
+   * Whether the centre is one specific spot (entered coordinates, or an address that resolved to
+   * a building or house number) rather than a town, postcode or region. Marked with a home.
+   */
+  pinpoint?: boolean;
 };
 
 export type Bounds = {
