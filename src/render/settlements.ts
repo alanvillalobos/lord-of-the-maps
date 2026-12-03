@@ -28,7 +28,7 @@ export const MARK_RADIUS: Record<Place['rank'], number> = {
 };
 
 /** Half-size of the home mark at the map's centre. */
-const HOME_RADIUS = 17 * MARK_SCALE;
+const HOME_RADIUS = 20 * MARK_SCALE;
 
 /** Pictures (towers, spires, pennants) rise higher above their centre than they reach below. */
 export const hasPicture = (rank: Place['rank']) => rank === 'city' || rank === 'town' || rank === 'village' || rank === 'hamlet';
@@ -92,22 +92,23 @@ type Pen = {
 };
 
 /** A closed shape filled with parchment (or ink) and outlined, drawn freehand. */
-function shape(pen: Pen, pts: Point[], fill: string = PALETTE.parchment): void {
+function shape(pen: Pen, pts: Point[], fill: string = PALETTE.parchment, fillOpacity = 1): void {
   const hand = handPoints(pts, pen.rnd, { jitter: pen.w * 0.18, wobble: pen.w * 0.2, step: 3, closed: true });
   el('path', {
     d: polyline(hand, true),
     fill,
+    'fill-opacity': fillOpacity === 1 ? undefined : fillOpacity,
     stroke: PALETTE.ink,
     'stroke-width': n(pen.w),
     'stroke-linejoin': 'round',
   }, pen.layer);
 }
 
-function stroke(pen: Pen, pts: Point[], width = pen.w): void {
+function stroke(pen: Pen, pts: Point[], width = pen.w, colour: string = PALETTE.ink): void {
   el('path', {
     d: handStroke(pts, pen.rnd, { jitter: pen.w * 0.15, wobble: pen.w * 0.2, step: 3 }),
     fill: 'none',
-    stroke: PALETTE.ink,
+    stroke: colour,
     'stroke-width': n(width),
     'stroke-linecap': 'round',
   }, pen.layer);
@@ -262,49 +263,51 @@ function cottage(pen: Pen, x: number, y: number, r: number): void {
  */
 export function drawHome(layer: SVGGElement, x: number, y: number, rnd: () => number): void {
   const r = HOME_RADIUS;
-  const pen: Pen = { layer, rnd, w: 1.6 };
+  const pen: Pen = { layer, rnd, w: 2.4 };
   const base = y + r * 0.6;
+  // A pale backing so roads and rivers passing underneath don't cut through the picture.
+  el('ellipse', { cx: n(x), cy: n(y - r * 0.05), rx: n(r * 1.25), ry: n(r * 0.95), fill: PALETTE.parchment, 'fill-opacity': 0.8 }, layer);
   // Chimney behind the hill's crest, and its smoke.
   const cx = x + r * 0.45;
-  shape(pen, [[cx - r * 0.08, base - r * 0.7], [cx - r * 0.08, base - r * 1.0], [cx + r * 0.08, base - r * 1.0], [cx + r * 0.08, base - r * 0.7]]);
+  shape(pen, [[cx - r * 0.09, base - r * 0.7], [cx - r * 0.09, base - r * 1.02], [cx + r * 0.09, base - r * 1.02], [cx + r * 0.09, base - r * 0.7]], PALETTE.ink);
   const smoke: Point[] = [];
-  for (let k = 0; k <= 8; k++) smoke.push([cx + Math.sin(k * 0.9) * r * 0.08 + k * r * 0.03, base - r * 1.06 - k * r * 0.05]);
-  stroke(pen, smoke, 1);
-  // The mound.
+  for (let k = 0; k <= 8; k++) smoke.push([cx + Math.sin(k * 0.9) * r * 0.08 + k * r * 0.03, base - r * 1.08 - k * r * 0.05]);
+  stroke(pen, smoke, 1.5);
+  // The mound: a thin wash of ink over the parchment backing, so it uses only palette colours.
   const hill: Point[] = [];
   for (let k = 0; k <= 12; k++) {
     const t = k / 12;
     hill.push([x - r * 1.1 + t * r * 2.2, base - Math.pow(Math.sin(Math.PI * t), 0.8) * r * 0.85]);
   }
-  shape(pen, hill);
+  shape(pen, hill, PALETTE.ink, 0.25);
   // Grass tufts on the slope.
   for (const t of [0.2, 0.33, 0.7, 0.82]) {
     const gx = x - r * 1.1 + t * r * 2.2;
     const gy = base - Math.pow(Math.sin(Math.PI * t), 0.8) * r * 0.85 + r * 0.12;
-    stroke(pen, [[gx - r * 0.05, gy], [gx - r * 0.07, gy - r * 0.1]], 0.9);
-    stroke(pen, [[gx + r * 0.02, gy], [gx + r * 0.03, gy - r * 0.11]], 0.9);
+    stroke(pen, [[gx - r * 0.05, gy], [gx - r * 0.07, gy - r * 0.1]], 1.4);
+    stroke(pen, [[gx + r * 0.02, gy], [gx + r * 0.03, gy - r * 0.11]], 1.4);
   }
-  // Round door with planks and a brass knob at its centre, and a round window with glazing bars.
+  // Round dark door with planks and a brass knob at its centre, and a round window with glazing bars.
   const doorY = base - r * 0.3;
   const ring = (rad: number, ox: number, oy: number): Point[] =>
     Array.from({ length: 18 }, (_, k) => [ox + Math.cos((k / 18) * Math.PI * 2) * rad, oy + Math.sin((k / 18) * Math.PI * 2) * rad] as Point);
   const dx = x - r * 0.1;
   const dr = r * 0.3;
   shape(pen, ring(dr * 1.18, dx, doorY));
-  shape(pen, ring(dr, dx, doorY));
+  shape(pen, ring(dr, dx, doorY), PALETTE.ink);
   for (const f of [-0.5, 0, 0.5]) {
     const px = dx + f * dr;
     const half = Math.sqrt(1 - f * f) * dr * 0.92;
-    stroke(pen, [[px, doorY - half], [px, doorY + half]], 0.8);
+    stroke(pen, [[px, doorY - half], [px, doorY + half]], 1, PALETTE.parchment);
   }
-  el('circle', { cx: n(dx), cy: n(doorY), r: n(r * 0.055), fill: PALETTE.ink }, layer);
+  el('circle', { cx: n(dx), cy: n(doorY), r: n(r * 0.06), fill: PALETTE.parchment, stroke: PALETTE.ink, 'stroke-width': 1 }, layer);
   const wx = x + r * 0.5;
   const wy = doorY - r * 0.08;
-  shape(pen, ring(r * 0.13, wx, wy));
-  stroke(pen, [[wx - r * 0.13, wy], [wx + r * 0.13, wy]], 0.8);
-  stroke(pen, [[wx, wy - r * 0.13], [wx, wy + r * 0.13]], 0.8);
+  shape(pen, ring(r * 0.13, wx, wy), PALETTE.ink);
+  stroke(pen, [[wx - r * 0.1, wy], [wx + r * 0.1, wy]], 1, PALETTE.parchment);
+  stroke(pen, [[wx, wy - r * 0.1], [wx, wy + r * 0.1]], 1, PALETTE.parchment);
   // A path from the door.
-  stroke(pen, [[x - r * 0.1, base], [x - r * 0.25, base + r * 0.18], [x - r * 0.15, base + r * 0.35]], 1);
+  stroke(pen, [[x - r * 0.1, base], [x - r * 0.25, base + r * 0.18], [x - r * 0.15, base + r * 0.35]], 1.5);
   ground(pen, x - r * 1.25, x + r * 1.25, base);
 }
 
