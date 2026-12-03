@@ -174,10 +174,12 @@ export function drawOpenLand(ctx: RenderContext, layer: SVGGElement): void {
       points = poissonDisc(width, height, spec.spacing, rng, accept);
     }
 
+    const winterOrchard = kind === 'orchard' && ctx.winter;
+    const draw = winterOrchard ? bareFruitTree : spec.draw;
+    const weight = spec.width * (winterOrchard ? 0.7 : 1);
     const paths = PRESSURE.map(() => '');
     for (const [x, y] of points) {
       const rnd = mulberry32(((x * 73856093) ^ (y * 19349663) ^ kind.length) >>> 0);
-      const draw = kind === 'orchard' && ctx.winter ? bareFruitTree : spec.draw;
       paths[Math.floor(rnd() * PRESSURE.length)] += draw(x, y, rnd);
     }
     paths.forEach((d, i) => {
@@ -186,7 +188,7 @@ export function drawOpenLand(ctx: RenderContext, layer: SVGGElement): void {
         d,
         fill: 'none',
         stroke: PALETTE.ink,
-        'stroke-width': n(spec.width * PRESSURE[i]),
+        'stroke-width': n(weight * PRESSURE[i]),
         'stroke-linecap': 'round',
         'stroke-linejoin': 'round',
       }, layer);
@@ -668,55 +670,47 @@ function poplar(x: number, y: number, r: number, rnd: Rnd): Glyph {
 /** How a leafless tree branches: wide and spreading, upright, a tight column, or weeping. */
 type Habit = 'spread' | 'upright' | 'column' | 'weeping';
 
-const HABITS: Record<Habit, { height: number; fork: number; limbs: [number, number]; spread: number; depth: number; width: number }> = {
-  spread: { height: 2.1, fork: 0.32, limbs: [3, 3], spread: 0.55, depth: 2, width: 0.26 },
-  upright: { height: 2.4, fork: 0.4, limbs: [3, 3], spread: 0.5, depth: 2, width: 0.16 },
-  column: { height: 2.9, fork: 0.3, limbs: [3, 3], spread: 0.22, depth: 1, width: 0.18 },
-  weeping: { height: 1.9, fork: 0.42, limbs: [2, 2], spread: 1, depth: 1, width: 0.24 },
+const HABITS: Record<Habit, { height: number; fork: number; limbs: number; spread: number; depth: number; width: number }> = {
+  spread: { height: 2.1, fork: 0.32, limbs: 3, spread: 0.65, depth: 2, width: 0.18 },
+  upright: { height: 2.4, fork: 0.4, limbs: 3, spread: 0.5, depth: 2, width: 0.12 },
+  column: { height: 2.9, fork: 0.3, limbs: 3, spread: 0.22, depth: 1, width: 0.13 },
+  weeping: { height: 1.9, fork: 0.42, limbs: 2, spread: 1.1, depth: 1, width: 0.16 },
 };
 
-/**
- * A tree in winter: a tapering trunk forking into tapering limbs and twigs, solid ink like the
- * trunks of trees in leaf. Willows also trail long, fine strands down from their twigs.
- */
+/** A lean trunk with open forks and fine, tapered tips. */
 function bareTree(x: number, y: number, r: number, rnd: Rnd, habit: Habit): string {
   const spec = HABITS[habit];
   const h = r * spec.height * between(rnd, 0.92, 1.08);
-  const w = r * spec.width;
+  const w = r * spec.width * between(rnd, 0.9, 1.1);
   const forkY = y - h * spec.fork;
   const levels = spec.depth + 1;
-  // Each level of branching is about 0.68 as long as the one below it.
-  const first = (forkY - (y - h)) / ((1 - 0.68 ** levels) / (1 - 0.68));
-  let d = '';
+  const first = (forkY - (y - h)) / ((1 - 0.72 ** levels) / (1 - 0.72));
+  const fx = x + (rnd() - 0.5) * r * 0.24;
+  let d = limb(x, y, fx, forkY, w, w * 0.64, (rnd() - 0.5) * r * 0.14);
+
   const grow = (px: number, py: number, angle: number, len: number, width: number, depth: number) => {
     const ex = px + Math.sin(angle) * len;
     const ey = py - Math.cos(angle) * len;
-    const end = Math.max(0.3, width * 0.6);
+    const end = width * (depth === 0 && habit !== 'weeping' ? 0.34 : 0.7);
     d += limb(px, py, ex, ey, width, end, (rnd() - 0.5) * len * 0.15);
     if (depth === 0) {
       if (habit === 'weeping') {
-        // Fine strands arc over from the twig's end and hang down, short of the ground.
+        // One hanging tip per twig gives neighbouring willows room between their strands.
         const dir = Math.sign(Math.sin(angle)) || 1;
-        for (const out of [0.25, 0.6, 1]) {
-          const fall = ey + (y - ey) * between(rnd, 0.5, 0.7);
-          d += limb(ex, ey, ex + dir * r * 0.45 * out, fall, 0.45, 0.2, -dir * r * 0.25 * out);
-        }
+        const reach = r * between(rnd, 0.28, 0.55);
+        const fall = ey + (y - ey) * between(rnd, 0.35, 0.59);
+        d += limb(ex, ey, ex + dir * reach, fall, Math.max(0.38, end), 0.12, -dir * reach * 0.47);
       }
       return;
     }
-    const kids = 2 + (rnd() < 0.35 ? 1 : 0);
-    for (let k = 0; k < kids; k++) {
-      const a = angle + (k - (kids - 1) / 2) * spec.spread * between(rnd, 0.7, 1.2);
-      grow(ex, ey, a, len * between(rnd, 0.6, 0.76), end, depth - 1);
-    }
+    // A longer continuation and a shorter side twig leave a clear gap in each fork.
+    const dir = rnd() < 0.5 ? -1 : 1;
+    grow(ex, ey, angle + dir * spec.spread * between(rnd, 0.25, 0.5), len * between(rnd, 0.68, 0.82), end, depth - 1);
+    grow(ex, ey, angle - dir * spec.spread * between(rnd, 0.55, 0.95), len * between(rnd, 0.45, 0.66), end * 0.78, depth - 1);
   };
-  const fx = x + (rnd() - 0.5) * w * 0.6;
-  d += trunk(x, y, forkY, w, [], rnd);
-  const [lo, hi] = spec.limbs;
-  const limbs = lo + Math.floor(rnd() * (hi - lo + 1));
-  for (let i = 0; i < limbs; i++) {
-    const angle = (i - (limbs - 1) / 2) * spec.spread * 0.9 + (rnd() - 0.5) * 0.2;
-    grow(fx, forkY + w * 0.3, angle, first * between(rnd, 0.85, 1.1), w * 0.7, spec.depth);
+  for (let i = 0; i < spec.limbs; i++) {
+    const angle = (i - (spec.limbs - 1) / 2) * spec.spread + (rnd() - 0.5) * 0.24;
+    grow(fx, forkY + w * 0.18, angle, first * between(rnd, 0.85, 1.1), w * 0.66, spec.depth);
   }
   return d;
 }
@@ -724,14 +718,15 @@ function bareTree(x: number, y: number, r: number, rnd: Rnd, habit: Habit): stri
 /** Orchard in winter: a small fruit tree with a few bare, forking branches, in pen strokes. */
 function bareFruitTree(x: number, y: number, rnd: Rnd): string {
   const trunkTop = y - between(rnd, 2.2, 3.2);
-  let d = stroke(rnd, x, y, x + (rnd() - 0.5) * 0.5, trunkTop, 0.1);
+  const forkX = x + (rnd() - 0.5) * 0.5;
+  let d = stroke(rnd, x, y, forkX, trunkTop, 0.1);
   for (const a of [-0.7, 0, 0.7]) {
     const angle = a + (rnd() - 0.5) * 0.3;
     const len = between(rnd, 2.6, 3.8);
-    const ex = x + Math.sin(angle) * len;
+    const ex = forkX + Math.sin(angle) * len;
     const ey = trunkTop - Math.cos(angle) * len;
-    d += stroke(rnd, x, trunkTop, ex, ey, 0.15);
-    if (rnd() < 0.6) d += stroke(rnd, (x + ex) / 2, (trunkTop + ey) / 2, ex + Math.sin(angle + 0.6) * 1.5, ey - 1.2, 0.1);
+    d += stroke(rnd, forkX, trunkTop, ex, ey, 0.15);
+    if (rnd() < 0.35) d += stroke(rnd, (forkX + ex) / 2, (trunkTop + ey) / 2, ex + Math.sin(angle + 0.6) * 1.5, ey - 1.2, 0.1);
   }
   return d;
 }
@@ -773,7 +768,8 @@ const BARE: Record<Exclude<TreeKind, 'pine'>, Habit> = {
 export function drawTreeGlyph(
   layer: SVGGElement, kind: TreeKind, x: number, y: number, size: number, rnd: Rnd, winter: boolean,
 ): void {
-  const glyph = winter && kind !== 'pine'
+  const bare = winter && kind !== 'pine';
+  const glyph = bare
     ? { outline: '', ink: bareTree(x, y, size, rnd, BARE[kind]) }
     : LEAFY[kind](x, y, size, rnd);
   if (glyph.outline) {
@@ -788,7 +784,13 @@ export function drawTreeGlyph(
     }, layer);
   }
   if (glyph.ink) {
-    el('path', { d: glyph.ink, fill: PALETTE.ink, stroke: PALETTE.ink, 'stroke-width': 0.3, 'stroke-linejoin': 'round' }, layer);
+    el('path', {
+      d: glyph.ink,
+      fill: bare ? PALETTE.inkSoft : PALETTE.ink,
+      stroke: bare ? undefined : PALETTE.ink,
+      'stroke-width': bare ? undefined : 0.3,
+      'stroke-linejoin': bare ? undefined : 'round',
+    }, layer);
   }
 }
 
