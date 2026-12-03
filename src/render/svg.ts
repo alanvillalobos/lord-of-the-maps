@@ -149,7 +149,7 @@ function compose(data: MapData, measure: Measure, detail: Detail): { svg: SVGSVG
   for (const g of relief) ctx.blocked.addBox(glyphBox(g.kind, g.x, g.y, g.size));
 
   drawRelief(ctx, layers.relief, relief);
-  drawTrees(ctx, layers.trees, forestPath);
+  drawTrees(ctx, layers.trees, forestPath, relief);
   drawSettlements(ctx, layers.settlements, marks);
   drawLabels(layers.labels, labels, ctx.id);
   drawDecorations(ctx, layers.decorations, title);

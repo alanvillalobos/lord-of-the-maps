@@ -6,6 +6,7 @@ import type { RenderContext } from './context';
 import { el, n } from './dom';
 import { Mask } from './mask';
 import { mulberry32 } from './random';
+import type { ReliefGlyph } from './relief';
 
 const collection = (features: OsmFeature[]): FeatureCollection => ({ type: 'FeatureCollection', features });
 
@@ -197,7 +198,29 @@ function conifer(x: number, y: number, r: number, rnd: () => number): string {
 /** Crown radius for a given tree spacing: wide enough that neighbours overlap, as in Mirkwood. */
 const crownRadius = (spacing: number) => Math.max(6, Math.min(11, spacing * 0.8));
 
-export function drawTrees(ctx: RenderContext, layer: SVGGElement, forestPath: string): void {
+/**
+ * How mountainous the ground at (x, y) is, from 0 (far from any relief) to 1 (at a summit).
+ * Each mountain's influence fades smoothly over about three times its size, and hills count half.
+ */
+function upland(relief: ReliefGlyph[], x: number, y: number): number {
+  let best = 0;
+  for (const g of relief) {
+    const reach = g.size * (g.kind === 'mountain' ? 3 : 2);
+    const d2 = (x - g.x) ** 2 + (y - g.y) ** 2;
+    if (d2 >= reach * reach) continue;
+    const t = 1 - Math.sqrt(d2) / reach;
+    const v = t * t * (3 - 2 * t) * (g.kind === 'mountain' ? 1 : 0.5);
+    if (v > best) best = v;
+  }
+  return best;
+}
+
+export function drawTrees(
+  ctx: RenderContext,
+  layer: SVGGElement,
+  forestPath: string,
+  relief: ReliefGlyph[] = [],
+): void {
   const spacing = TREE_SPACING[ctx.detail.vegetation];
   if (!forestPath || spacing === null) return;
   const forestMask = new Mask(ctx.proj.width, ctx.proj.height);
@@ -219,8 +242,11 @@ export function drawTrees(ctx: RenderContext, layer: SVGGElement, forestPath: st
   for (const [x, y] of points) {
     const rnd = mulberry32(((x * 73856093) ^ (y * 19349663)) >>> 0);
     const size = r * (0.85 + rnd() * 0.3);
-    // Conifers come in patches, broadleaves elsewhere.
-    d = noise(x * 0.004, y * 0.004) > 0.35 ? conifer(x, y, size, rnd) : broadleaf(x, y, size, rnd);
+    // Conifers come in patches, broadleaves elsewhere, and they take over towards the mountains:
+    // nearness to relief tips the noise towards conifers, so slopes are mostly pine but the patches
+    // keep their ragged edges, and lowland pine patches remain.
+    const pine = noise(x * 0.004, y * 0.004) + 1.3 * upland(relief, x, y) > 0.35;
+    d = pine ? conifer(x, y, size, rnd) : broadleaf(x, y, size, rnd);
     el('path', {
       d,
       fill: PALETTE.parchment,
