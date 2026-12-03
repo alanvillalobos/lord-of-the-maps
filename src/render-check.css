@@ -1,0 +1,132 @@
+@font-face {
+  font-family: 'IM FELL English';
+  src: url('/fonts/im-fell-english-regular.woff2') format('woff2');
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'IM FELL English';
+  src: url('/fonts/im-fell-english-italic.woff2') format('woff2');
+  font-style: italic;
+  font-display: swap;
+}
+
+.specimen-sheet {
+  width: min(calc(100% - 24px), 1040px);
+  margin: clamp(12px, 4vw, 48px) auto;
+  padding: clamp(16px, 4vw, 48px);
+  background: var(--parchment);
+  border: 1px solid var(--ink-soft);
+  box-shadow: 0 8px 32px rgb(43 33 24 / 18%);
+}
+
+.sheet-header {
+  text-align: center;
+  padding-bottom: 20px;
+  border-bottom: 3px double var(--ink-soft);
+}
+
+.sheet-header h1 {
+  font-size: clamp(2.5rem, 6vw, 4.4rem);
+  font-style: italic;
+  line-height: 1.05;
+  margin: 12px 0 6px;
+}
+
+.sheet-header p {
+  margin: 0;
+  color: var(--ink-soft);
+}
+
+.sheet-header a {
+  color: var(--ink);
+  text-underline-offset: 0.18em;
+}
+
+.sheet-header nav {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px 20px;
+  margin-top: 16px;
+}
+
+.specimen-sheet section {
+  margin-top: 30px;
+}
+
+.specimen-sheet h2 {
+  margin: 0 0 10px;
+  font-size: 1.65rem;
+  font-weight: normal;
+  font-style: italic;
+}
+
+.tree-table {
+  width: 100%;
+  table-layout: fixed;
+  border-collapse: collapse;
+}
+
+.tree-table .tree-label {
+  width: 24%;
+}
+
+.tree-table th,
+.tree-table td {
+  border-bottom: 1px solid rgb(91 70 49 / 25%);
+  padding: 3px 4px;
+}
+
+.tree-table th {
+  font-weight: normal;
+  text-align: left;
+}
+
+.tree-table thead th:not(:first-child) {
+  text-align: center;
+}
+
+.tree-table svg {
+  display: block;
+  width: 100%;
+  max-width: 260px;
+  height: auto;
+  margin-inline: auto;
+}
+
+.specimen-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 158px), 1fr));
+  gap: 10px;
+}
+
+.specimen-grid figure {
+  display: grid;
+  grid-template-rows: 1fr auto;
+  align-items: center;
+  margin: 0;
+  padding: 8px;
+  border: 1px solid rgb(91 70 49 / 27%);
+  text-align: center;
+}
+
+.specimen-grid svg,
+#composition svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.specimen-grid svg {
+  max-width: 230px;
+  margin-inline: auto;
+}
+
+#composition svg {
+  border: 1px solid var(--parchment-shadow);
+}
+
+#gallery-error {
+  color: var(--error);
+}

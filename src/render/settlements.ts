@@ -18,7 +18,7 @@ const MARK_SCALE = 1.8;
  * (0.85–1× the font size), so a cottage doesn't look lost beside its name, nor a castle beside a
  * small one.
  */
-const MARK_RADIUS: Record<Place['rank'], number> = {
+export const MARK_RADIUS: Record<Place['rank'], number> = {
   city: 19 * MARK_SCALE,
   town: 14 * MARK_SCALE,
   village: 11 * MARK_SCALE,
@@ -257,7 +257,7 @@ function cottage(pen: Pen, x: number, y: number, r: number): void {
  * Home, for a map centred on one specific spot: a hobbit-hole dug into a grassy mound, with a
  * round door and window and a chimney sending up a curl of smoke.
  */
-function drawHome(layer: SVGGElement, x: number, y: number, rnd: () => number): void {
+export function drawHome(layer: SVGGElement, x: number, y: number, rnd: () => number): void {
   const r = HOME_RADIUS;
   const pen: Pen = { layer, rnd, w: 1.6 };
   const base = y + r * 0.6;
@@ -305,28 +305,39 @@ function drawHome(layer: SVGGElement, x: number, y: number, rnd: () => number): 
   ground(pen, x - r * 1.25, x + r * 1.25, base);
 }
 
-type Picture = (pen: Pen, x: number, y: number, r: number) => void;
+const PICTURES = { castle, walledTown, marketTown, keep, cottages, chapel, watchtower, cottage } as const;
+export type SettlementIcon = keyof typeof PICTURES | 'dot';
+
+export function drawSettlementIcon(
+  layer: SVGGElement, icon: SettlementIcon, x: number, y: number, radius: number, rnd: () => number,
+): void {
+  if (icon === 'dot') {
+    el('circle', { cx: n(x), cy: n(y), r: n(radius), fill: PALETTE.inkSoft }, layer);
+    return;
+  }
+  PICTURES[icon]({ layer, rnd, w: Math.max(1.1, radius * 0.07) }, x, y, radius);
+}
 
 /**
  * Which picture a settlement gets. The grander pictures go to the more important places: on each
  * map the leading city is always a castle. Otherwise the choice is random but stable, seeded by
  * the place's name, so the same town is drawn the same way every time.
  */
-function pictureFor(m: SettlementMark, rnd: () => number, leadingCity: boolean): Picture | null {
+function pictureFor(m: SettlementMark, rnd: () => number, leadingCity: boolean): SettlementIcon {
   // Importance within its rank, 0–1 (the vector tiles' rank stands in for population).
   const importance = Math.min(1, Math.max(0, (m.place.population - 80) / 20));
   const roll = rnd() * 0.7 + importance * 0.3;
   switch (m.place.rank) {
     case 'city':
-      return leadingCity || roll > 0.6 ? castle : walledTown;
+      return leadingCity || roll > 0.6 ? 'castle' : 'walledTown';
     case 'town':
-      return roll > 0.65 ? walledTown : roll > 0.35 ? marketTown : keep;
+      return roll > 0.65 ? 'walledTown' : roll > 0.35 ? 'marketTown' : 'keep';
     case 'village':
-      return roll > 0.6 ? chapel : roll > 0.3 ? cottages : watchtower;
+      return roll > 0.6 ? 'chapel' : roll > 0.3 ? 'cottages' : 'watchtower';
     case 'hamlet':
-      return cottage;
+      return 'cottage';
     default:
-      return null;
+      return 'dot';
   }
 }
 
@@ -338,13 +349,7 @@ export function drawSettlements(ctx: RenderContext, layer: SVGGElement, marks: S
   for (const m of order) {
     const rnd = mulberry32(hashString(`${m.place.rank}:${m.place.name}`));
     if (m.home) continue;
-    const picture = pictureFor(m, rnd, m === leading);
-    if (picture) {
-      const pen: Pen = { layer, rnd, w: Math.max(1.1, m.radius * 0.07) };
-      picture(pen, m.x, m.y, m.radius);
-    } else {
-      el('circle', { cx: n(m.x), cy: n(m.y), r: n(m.radius), fill: PALETTE.inkSoft }, layer);
-    }
+    drawSettlementIcon(layer, pictureFor(m, rnd, m === leading), m.x, m.y, m.radius, rnd);
   }
   if (ctx.data.request.pinpoint) {
     const [x, y] = ctx.proj.centre;

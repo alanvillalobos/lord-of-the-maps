@@ -751,7 +751,7 @@ function upland(relief: ReliefGlyph[], x: number, y: number): number {
   return best;
 }
 
-type TreeKind = 'oak' | 'maple' | 'pine' | 'willow' | 'birch' | 'poplar';
+export type TreeKind = 'oak' | 'maple' | 'pine' | 'willow' | 'birch' | 'poplar';
 
 const LEAFY: Record<TreeKind, (x: number, y: number, r: number, rnd: Rnd) => Glyph> = { oak, maple, pine, willow, birch, poplar };
 
@@ -763,6 +763,27 @@ const BARE: Record<Exclude<TreeKind, 'pine'>, Habit> = {
   birch: 'upright',
   poplar: 'column',
 };
+
+/** Ink one tree, shared by the map and the render-check gallery. */
+export function drawTreeGlyph(
+  layer: SVGGElement, kind: TreeKind, x: number, y: number, size: number, rnd: Rnd, winter: boolean,
+): void {
+  const glyph = winter && kind !== 'pine'
+    ? { outline: '', ink: bareTree(x, y, size, rnd, BARE[kind]) }
+    : LEAFY[kind](x, y, size, rnd);
+  if (glyph.outline) {
+    el('path', {
+      d: glyph.outline,
+      fill: PALETTE.parchment,
+      stroke: PALETTE.ink,
+      // Pen pressure varies from tree to tree.
+      'stroke-width': n(0.8 + rnd() * 0.35),
+      'stroke-linejoin': 'round',
+      'stroke-linecap': 'round',
+    }, layer);
+  }
+  el('path', { d: glyph.ink, fill: PALETTE.ink, stroke: PALETTE.ink, 'stroke-width': 0.3, 'stroke-linejoin': 'round' }, layer);
+}
 
 /** How tall each kind stands, in crown radii: the box kept clear of names and symbols. */
 const TALL: Record<TreeKind, number> = { oak: 1.6, maple: 1.6, pine: 2.5, willow: 1.9, birch: 2.1, poplar: 3 };
@@ -913,20 +934,6 @@ export function drawTrees(
   // Back to front: each row of trees overlaps the row behind it.
   trees.sort((a, b) => a.y - b.y || a.x - b.x);
   for (const { x, y, kind, size, rnd } of trees) {
-    const glyph = ctx.winter && kind !== 'pine'
-      ? { outline: '', ink: bareTree(x, y, size, rnd, BARE[kind]) }
-      : LEAFY[kind](x, y, size, rnd);
-    if (glyph.outline) {
-      el('path', {
-        d: glyph.outline,
-        fill: PALETTE.parchment,
-        stroke: PALETTE.ink,
-        // Pen pressure varies from tree to tree.
-        'stroke-width': n(0.8 + rnd() * 0.35),
-        'stroke-linejoin': 'round',
-        'stroke-linecap': 'round',
-      }, layer);
-    }
-    el('path', { d: glyph.ink, fill: PALETTE.ink, stroke: PALETTE.ink, 'stroke-width': 0.3, 'stroke-linejoin': 'round' }, layer);
+    drawTreeGlyph(layer, kind, x, y, size, rnd, ctx.winter);
   }
 }

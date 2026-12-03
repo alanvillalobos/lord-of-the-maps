@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Render Check · Fantasy Map Generator</title>
+  </head>
+  <body class="render-check">
+    <main class="specimen-sheet">
+      <header class="sheet-header">
+        <a class="back-link" href="./">← Map generator</a>
+        <h1>Render Check</h1>
+        <p>Map symbols drawn live from the renderer with fixed seeds.</p>
+        <nav aria-label="Gallery sections">
+          <a href="#trees">Trees</a>
+          <a href="#settlements">Settlements</a>
+          <a href="#relief">Relief</a>
+          <a href="#land">Open land</a>
+          <a href="#water">Water</a>
+          <a href="#routes">Routes</a>
+          <a href="#sample-map">Sample map</a>
+        </nav>
+      </header>
+
+      <p id="gallery-error" role="alert" hidden></p>
+      <section id="trees">
+        <h2>Trees</h2>
+        <table class="tree-table">
+          <colgroup><col class="tree-label"><col><col></colgroup>
+          <thead><tr><th scope="col">Tree</th><th scope="col">Summer</th><th scope="col">Winter</th></tr></thead>
+          <tbody id="tree-specimens"></tbody>
+        </table>
+      </section>
+      <section id="settlements">
+        <h2>Settlements</h2>
+        <div class="specimen-grid" id="settlement-specimens"></div>
+      </section>
+      <section id="relief">
+        <h2>Relief</h2>
+        <div class="specimen-grid" id="relief-specimens"></div>
+      </section>
+      <section id="land">
+        <h2>Open land &amp; woodland</h2>
+        <div class="specimen-grid" id="land-specimens"></div>
+      </section>
+      <section id="water">
+        <h2>Water</h2>
+        <div class="specimen-grid" id="water-specimens"></div>
+      </section>
+      <section id="routes">
+        <h2>Roads &amp; railways</h2>
+        <div class="specimen-grid" id="route-specimens"></div>
+      </section>
+      <section id="sample-map">
+        <h2>Sample map</h2>
+        <div id="composition"></div>
+      </section>
+    </main>
+    <script type="module" src="/src/render-check.ts"></script>
+  </body>
+</html>

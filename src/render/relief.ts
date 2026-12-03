@@ -188,7 +188,7 @@ function slope(foot: Point, apex: Point, out: number, rnd: () => number): Point[
  * The kinds of mountain on Tolkien's Middle-earth and Wilderland maps: tall spires, saw-toothed
  * crests, twin summits with a saddle, crags that break off in a cliff, and older, rounded domes.
  */
-type PeakShape = 'spire' | 'jagged' | 'twin' | 'crag' | 'dome';
+export type PeakShape = 'spire' | 'jagged' | 'twin' | 'crag' | 'dome';
 
 function pickShape(rnd: () => number): PeakShape {
   const r = rnd();
@@ -286,8 +286,8 @@ const pressure = (base: number, rnd: () => number) => n(base * (0.85 + rnd() * 0
  * face, and a skirt stroke or two at the foot. Shading is clipped to the outline, so no stroke
  * strays outside the mountain. The two slopes are separate pen strokes meeting at the summit.
  */
-function drawPeak(
-  ctx: RenderContext,
+export function drawPeak(
+  ctx: Pick<RenderContext, 'defs' | 'id'>,
   group: SVGGElement,
   cx: number,
   base: number,
@@ -296,8 +296,8 @@ function drawPeak(
   skew: number,
   rnd: () => number,
   strokeWidth: number,
+  shape = pickShape(rnd),
 ): void {
-  const shape = pickShape(rnd);
   const prof = profile(shape, cx, base, pw, ph, skew, rnd);
   const hand = { jitter: Math.max(0.3, ph * 0.006), wobble: Math.max(0.4, ph * 0.01), bow: 0.01, step: 3 };
   const left = handPoints(prof.left, rnd, hand);
