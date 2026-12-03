@@ -1,11 +1,12 @@
-import { ATTRIBUTION, KM_PER_MILE, PALETTE, describeShape } from '../model';
+import { ATTRIBUTION, KM_PER_MILE, PALETTE, describeShape, formatCoordinates } from '../model';
+import type { Place } from '../osm';
 import type { Point } from '../projection';
 import type { RenderContext } from './context';
 import { type Box, el, n, polyline } from './dom';
 
 const TITLE_Y = 64;
 
-export type TitleLayout = { text: string; size: number; width: number; box: Box };
+export type TitleLayout = { title: string; subtitle: string; size: number; subSize: number; width: number; box: Box };
 
 /** Where the compass and scale bar sit; shared by drawing and by the label/symbol reservations. */
 function layout(ctx: RenderContext) {
@@ -30,37 +31,84 @@ export function decorationBoxes(ctx: RenderContext): Box[] {
   ];
 }
 
-/** Fit "{place} — {size} realm" inside the banner, shrinking then shortening the place name. */
-export function layoutTitle(ctx: RenderContext): TitleLayout {
+/** Settlement ranks that can name a map given only coordinates, most important first. */
+const NAMING_RANKS: Place['rank'][] = ['city', 'town', 'village', 'hamlet'];
+
+/**
+ * For a map given by coordinates: the settlement that best names it, weighing importance against
+ * distance from the centre (a town at the centre beats a city at the rim). Null on empty land.
+ */
+function namingSettlement(ctx: RenderContext, places: Place[]): string | null {
+  const [cx, cy] = ctx.proj.centre;
+  const reach = Math.min(ctx.proj.width, ctx.proj.height) / 2;
+  let best: { name: string; score: number } | null = null;
+  for (const place of places) {
+    const rank = NAMING_RANKS.indexOf(place.rank);
+    if (rank < 0 || !place.name) continue;
+    const [x, y] = ctx.proj.path.centroid(place.feature);
+    if (!Number.isFinite(x) || !ctx.proj.inside(x, y)) continue;
+    const score = rank + 1.5 * (Math.hypot(x - cx, y - cy) / reach);
+    if (!best || score < best.score) best = { name: place.name, score };
+  }
+  return best?.name ?? null;
+}
+
+/** The banner's two lines: the place's name, and where it lies with the realm's extent. */
+function titleLines(ctx: RenderContext, places: Place[]): { title: string; subtitle: string[] } {
   const { request } = ctx.data;
-  const MAX_TITLE_WIDTH = Math.min(1380, ctx.proj.width - 320);
-  const cxTitle = ctx.proj.width / 2;
-  const suffix = ` — ${describeShape(request.shape)} realm`;
-  let parts = request.displayName.split(',').map((s) => s.trim()).filter(Boolean);
-  let size = 40;
-  const measure = (t: string) => ctx.measure(t, size, false, 1);
-  let text = parts.join(', ') + suffix;
+  const extent = describeShape(request.shape);
+  const place = request.place;
+  if (!place) {
+    // Requests made before names were structured: the first part of the geocoder's name.
+    return { title: request.displayName.split(',')[0].trim(), subtitle: [extent] };
+  }
+  switch (place.kind) {
+    case 'coordinates': {
+      const settlement = namingSettlement(ctx, places);
+      return {
+        title: settlement ? `The Lands about ${settlement}` : 'Uncharted Lands',
+        subtitle: [formatCoordinates(request.centre), extent],
+      };
+    }
+    case 'postcode':
+      return { title: place.title, subtitle: [`Postcode ${place.postcode}`, place.region, extent] };
+    default:
+      return { title: place.title, subtitle: [place.region, extent] };
+  }
+}
 
-  while (measure(text) > MAX_TITLE_WIDTH && size > 28) {
-    size -= 2;
-  }
-  while (measure(text) > MAX_TITLE_WIDTH && parts.length > 1) {
-    parts = parts.slice(0, -1);
-    text = parts.join(', ') + suffix;
-  }
-  let base = parts.join(', ');
-  while (measure(text) > MAX_TITLE_WIDTH && base.length > 4) {
-    base = base.slice(0, -2);
-    text = `${base.trimEnd()}…${suffix}`;
-  }
+/**
+ * The title banner: the place's name large, and an italic line beneath giving where it lies and
+ * the realm's extent. The name shrinks, then shortens, to fit; the subtitle drops its middle parts
+ * before the extent.
+ */
+export function layoutTitle(ctx: RenderContext, places: Place[]): TitleLayout {
+  const maxWidth = Math.min(1380, ctx.proj.width - 320);
+  const cx = ctx.proj.width / 2;
+  const lines = titleLines(ctx, places);
 
-  const width = measure(text);
+  let size = 42;
+  const measureTitle = (t: string) => ctx.measure(t, size, false, 1);
+  while (measureTitle(lines.title) > maxWidth && size > 30) size -= 2;
+  let title = lines.title;
+  while (measureTitle(title) > maxWidth && title.length > 4) title = `${title.slice(0, -2).trimEnd()}…`;
+
+  const subSize = 21;
+  const measureSub = (t: string) => ctx.measure(t, subSize, true, 0.5);
+  let parts = lines.subtitle.filter(Boolean);
+  const join = (p: string[]) => p.join(' · ');
+  while (measureSub(join(parts)) > maxWidth && parts.length > 1) parts = [...parts.slice(0, -2), parts[parts.length - 1]];
+  const subtitle = join(parts);
+
+  const width = Math.max(measureTitle(title), measureSub(subtitle));
   const half = width / 2 + 56;
   return {
-    text,
+    title,
+    subtitle,
     size,
+    subSize,
     width,
-    box: { x0: cxTitle - half - 70, y0: 20, x1: cxTitle + half + 70, y1: TITLE_Y + 48 },
+    box: { x0: cx - half - 70, y0: 20, x1: cx + half + 70, y1: TITLE_Y + 72 },
   };
 }
 
@@ -69,8 +117,8 @@ function drawTitle(ctx: RenderContext, layer: SVGGElement, title: TitleLayout): 
   const half = title.width / 2 + 56;
   const x0 = cx - half;
   const x1 = cx + half;
-  const y0 = TITLE_Y - 30;
-  const y1 = TITLE_Y + 28;
+  const y0 = TITLE_Y - 34;
+  const y1 = TITLE_Y + 54;
   const tail = 64;
   const drop = 16;
 
@@ -100,15 +148,25 @@ function drawTitle(ctx: RenderContext, layer: SVGGElement, title: TitleLayout): 
     stroke: PALETTE.inkSoft,
     'stroke-width': 0.9,
   }, layer);
-  const text = el('text', {
+  const name = el('text', {
     x: cx,
-    y: n(TITLE_Y + title.size * 0.28 - 4),
+    y: n(TITLE_Y + title.size * 0.28 - 6),
     'text-anchor': 'middle',
     'font-size': title.size,
     'letter-spacing': 1,
     fill: PALETTE.ink,
   }, layer);
-  text.textContent = title.text;
+  name.textContent = title.title;
+  const sub = el('text', {
+    x: cx,
+    y: n(TITLE_Y + 33),
+    'text-anchor': 'middle',
+    'font-size': title.subSize,
+    'font-style': 'italic',
+    'letter-spacing': 0.5,
+    fill: PALETTE.inkSoft,
+  }, layer);
+  sub.textContent = title.subtitle;
 }
 
 function drawBorder(ctx: RenderContext, layer: SVGGElement): void {

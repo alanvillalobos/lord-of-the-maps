@@ -140,7 +140,7 @@ function compose(data: MapData, measure: Measure, detail: Detail): { svg: SVGSVG
   const home = marks.some((m) => m.home) ? null : homeBox(ctx);
   if (home) ctx.blocked.addBox(home);
   const peaks = placePeaks(ctx);
-  const title = layoutTitle(ctx);
+  const title = layoutTitle(ctx, classified.places);
   const reserved = [title.box, ...decorationBoxes(ctx), ...(home ? [home] : [])];
   const labels = placeLabels(ctx, marks, peaks, reserved);
   // A hamlet whose name found no room is left out rather than drawn as a nameless cottage.

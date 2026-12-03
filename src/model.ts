@@ -6,10 +6,22 @@ export type MapShape =
   | { kind: 'circle'; radiusKm: number }
   | { kind: 'rect'; widthKm: number; heightKm: number };
 
+/**
+ * How the location was given, with the names the title banner is built from. `title` is the
+ * place's own name; `region` the wider area it lies in (town and state, or state and country).
+ */
+export type PlaceName =
+  | { kind: 'address'; title: string; region: string }
+  | { kind: 'place'; title: string; region: string }
+  | { kind: 'postcode'; title: string; region: string; postcode: string }
+  | { kind: 'coordinates' };
+
 export type MapRequest = {
   centre: Coordinates;
   shape: MapShape;
   displayName: string;
+  /** Names for the title banner. Missing on requests made before it existed. */
+  place?: PlaceName;
   /**
    * Whether the centre is one specific spot (entered coordinates, or an address that resolved to
    * a building or house number) rather than a town, postcode or region. Marked with a home.
@@ -71,10 +83,19 @@ export function canvasSize(shape: MapShape): { width: number; height: number } {
 export const milesText = (km: number) => String(Number(toMiles(km).toFixed(2)));
 
 /** "5 mi" for circles, "12 × 9 mi" for rectangles. */
+export function formatCoordinates({ lat, lon }: Coordinates): string {
+  const ns = lat >= 0 ? 'N' : 'S';
+  const ew = lon >= 0 ? 'E' : 'W';
+  return `${Math.abs(lat).toFixed(5)}° ${ns}, ${Math.abs(lon).toFixed(5)}° ${ew}`;
+}
+
+/** The map's extent in words, for the banner: "a realm 3 miles about", "a realm 12 by 9 miles". */
 export function describeShape(shape: MapShape): string {
-  return shape.kind === 'circle'
-    ? `${milesText(shape.radiusKm)} mi`
-    : `${milesText(shape.widthKm)} × ${milesText(shape.heightKm)} mi`;
+  if (shape.kind === 'circle') {
+    const r = milesText(shape.radiusKm);
+    return `a realm ${r} ${r === '1' ? 'mile' : 'miles'} about`;
+  }
+  return `a realm ${milesText(shape.widthKm)} by ${milesText(shape.heightKm)} miles`;
 }
 
 export const FONT_FAMILY = 'IM FELL English';

@@ -4,7 +4,7 @@ import { DETAIL_KEYS, DETAIL_LABELS, LEVEL_NAMES, toLevel } from './detail';
 import { download, exportBaseName, renderPng, serializeSvg } from './export';
 import { geocodeAddress } from './geocode';
 import { computeBounds, mapCacheKey, parseDetail, parseInput, readForm, withDefaults, writeForm } from './input';
-import { type Coordinates, FONT_FAMILY, MapError, type MapData, type MapShape } from './model';
+import { type Coordinates, FONT_FAMILY, MapError, type MapData, type MapRequest, type PlaceName, formatCoordinates } from './model';
 import { type RenderStats, renderMap } from './render/svg';
 import { fetchMapFeatures } from './tiles';
 
@@ -162,11 +162,6 @@ function setBusy(value: boolean): void {
 
 const nextFrame = () => new Promise<void>((resolve) => requestAnimationFrame(() => setTimeout(resolve, 0)));
 
-function formatCoordinates({ lat, lon }: Coordinates): string {
-  const ns = lat >= 0 ? 'N' : 'S';
-  const ew = lon >= 0 ? 'E' : 'W';
-  return `${Math.abs(lat).toFixed(5)}° ${ns}, ${Math.abs(lon).toFixed(5)}° ${ew}`;
-}
 
 /** Render with the current detail settings and swap the preview only once the new map is complete. */
 async function draw(data: MapData): Promise<void> {
@@ -191,20 +186,21 @@ function summary(data: MapData, stats: RenderStats): string {
 // ---------------------------------------------------------------------------------------------
 // Generation
 
-async function loadMapData(centre: Coordinates, shape: MapShape, displayName: string, pinpoint: boolean): Promise<MapData> {
+async function loadMapData(request: MapRequest): Promise<MapData> {
+  const { centre, shape } = request;
   const bounds = computeBounds(centre, shape);
   const key = mapCacheKey(centre, shape);
   const cached = await cacheGet<MapData>(key);
   if (cached) {
     setProgress('Unrolling the cached chart…');
-    return { ...cached, request: { centre, shape, displayName, pinpoint } };
+    return { ...cached, request };
   }
 
   setProgress('Gathering rivers, roads and settlements…');
   const { features, zoom } = await fetchMapFeatures(bounds, centre, shape, (done, total, source) =>
     setProgress(`Gathering rivers, roads and settlements from ${source}… (${done} of ${total} tiles)`),
   );
-  const data: MapData = { request: { centre, shape, displayName, pinpoint }, bounds, features, tileZoom: zoom };
+  const data: MapData = { request, bounds, features, tileZoom: zoom };
   await cacheSet(key, data, 7 * DAY_MS);
   return data;
 }
@@ -221,9 +217,10 @@ async function generate(): Promise<void> {
     let centre: Coordinates;
     let displayName: string;
     let exactAddress = false;
+    let place: PlaceName = { kind: 'coordinates' };
     if (input.kind === 'address') {
       setProgress('Seeking the place…');
-      ({ centre, displayName, exactAddress } = await geocodeAddress(input.address));
+      ({ centre, displayName, exactAddress, place } = await geocodeAddress(input.address));
     } else {
       centre = input.centre;
       displayName = formatCoordinates(centre);
@@ -234,7 +231,7 @@ async function generate(): Promise<void> {
     syncHomeNote();
     computeBounds(centre, input.shape); // validate before any network traffic
 
-    const data = await loadMapData(centre, input.shape, displayName, pinpoint);
+    const data = await loadMapData({ centre, shape: input.shape, displayName, place, pinpoint });
     await draw(data);
   } catch (error) {
     showError(error);
