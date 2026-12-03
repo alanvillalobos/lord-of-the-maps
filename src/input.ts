@@ -30,6 +30,8 @@ export type FormValues = {
   detail: Record<DetailKey, string>;
   /** Draw the trees as in winter: bare, except the conifers. */
   winter: boolean;
+  /** Arrows at the edge pointing to larger towns and cities beyond the map. */
+  signposts: boolean;
 };
 
 export type ParsedInput =
@@ -47,6 +49,7 @@ export const DEFAULT_FORM: FormValues = {
   height: '9',
   detail: Object.fromEntries(DETAIL_KEYS.map((k) => [k, String(DEFAULT_DETAIL[k])])) as Record<DetailKey, string>,
   winter: false,
+  signposts: true,
 };
 
 /** Fill in fields that older saved form values do not have. */
@@ -80,6 +83,7 @@ export function readForm(form: HTMLFormElement): FormValues {
     height: text('height'),
     detail: Object.fromEntries(DETAIL_KEYS.map((k) => [k, text(`detail-${k}`)])) as Record<DetailKey, string>,
     winter: data.get('winter') !== null,
+    signposts: data.get('signposts') !== null,
   };
 }
 
@@ -94,6 +98,7 @@ export function writeForm(form: HTMLFormElement, values: FormValues): void {
   field(form, 'height').value = values.height;
   for (const key of DETAIL_KEYS) field(form, `detail-${key}`).value = values.detail[key];
   field(form, 'winter').checked = values.winter;
+  field(form, 'signposts').checked = values.signposts;
 }
 
 function parseNumber(text: string): number {

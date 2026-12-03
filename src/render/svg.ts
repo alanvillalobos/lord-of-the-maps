@@ -38,7 +38,11 @@ const LAYER_NAMES = [
 let renderCount = 0;
 
 /** Drawing choices that need no new data: the map redraws from what it already has. */
-export type RenderOptions = { winter?: boolean };
+export type RenderOptions = {
+  winter?: boolean;
+  /** Arrows to larger towns and cities beyond the edge; on unless turned off. */
+  signposts?: boolean;
+};
 
 export type RenderStats = { labels: number; relief: number; settlements: number };
 
@@ -149,7 +153,7 @@ function compose(data: MapData, measure: Measure, detail: Detail, options: Rende
   const title = layoutTitle(ctx, classified.places);
   const reserved = [title.box, ...decorationBoxes(ctx), ...(home ? [home] : [])];
   // Arrows toward larger towns and cities beyond the edge, placed before names so names avoid them.
-  const signposts = placeSignposts(ctx, classified.places, reserved);
+  const signposts = options.signposts === false ? [] : placeSignposts(ctx, classified.places, reserved);
   for (const s of signposts) reserved.push(...s.boxes);
   const labels = placeLabels(ctx, marks, peaks, reserved);
   // A hamlet whose name found no room is left out rather than drawn as a nameless cottage.
