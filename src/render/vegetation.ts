@@ -3,48 +3,207 @@ import { TREE_SPACING } from '../detail';
 import { PALETTE } from '../model';
 import type { OpenLandKind, OsmFeature } from '../osm';
 import type { RenderContext } from './context';
-import { el, n } from './dom';
+import { el, n, smoothPath } from './dom';
 import { Mask } from './mask';
 import { mulberry32 } from './random';
 import type { ReliefGlyph } from './relief';
 
 const collection = (features: OsmFeature[]): FeatureCollection => ({ type: 'FeatureCollection', features });
 
-type PatternSpec = { size: number; d: string; rotate?: number; width?: number };
+type Rnd = () => number;
 
-/** Sparse, distinct hatch motifs for each kind of open land. */
-const PATTERNS: Record<OpenLandKind, PatternSpec> = {
-  meadow: { size: 30, d: 'M8,14l-2,-5M10,14l0,-6M12,14l2,-5M23,29l-2,-5M25,29l0,-6M27,29l2,-5', width: 1.1 },
-  grass: { size: 24, d: 'M6,10l-1,-4M8,10l1,-4M18,22l-1,-4M20,22l1,-4', width: 1 },
-  farmland: { size: 14, d: 'M0,7H14', rotate: 32, width: 1 },
-  heath: { size: 16, d: 'M4,4h0.1M12,12h0.1M12,4.5h0.1', width: 2.2 },
-  scrub: { size: 22, d: 'M8,8m-2.6,0a2.6,2.6 0 1,0 5.2,0a2.6,2.6 0 1,0 -5.2,0M19,19m-2,0a2,2 0 1,0 4,0a2,2 0 1,0 -4,0', width: 1 },
-  orchard: { size: 22, d: 'M11,11m-3.5,0a3.5,3.5 0 1,0 7,0a3.5,3.5 0 1,0 -7,0M11,11h0.1', width: 1.1 },
-  wetland: { size: 28, d: 'M3,10h9M16,24h9M6,8l-1,-4M8,8l0,-5M10,8l1,-4M19,22l-1,-4M21,22l0,-5M23,22l1,-4', width: 1 },
+/** A random number in [lo, hi). */
+const between = (rnd: Rnd, lo: number, hi: number) => lo + rnd() * (hi - lo);
+
+/** A slightly bowed pen stroke from a to b. */
+function stroke(rnd: Rnd, ax: number, ay: number, bx: number, by: number, bow: number): string {
+  const len = Math.hypot(bx - ax, by - ay) || 1;
+  const k = (rnd() - 0.5) * 2 * bow * len;
+  const cx = (ax + bx) / 2 + (-(by - ay) / len) * k;
+  const cy = (ay + by) / 2 + ((bx - ax) / len) * k;
+  return `M${n(ax)},${n(ay)}Q${n(cx)},${n(cy)} ${n(bx)},${n(by)}`;
+}
+
+/** A small closed loop with a wavering radius, as a pen draws a little circle. */
+function loop(rnd: Rnd, x: number, y: number, r: number): string {
+  const count = 6;
+  const start = rnd() * Math.PI * 2;
+  const pts: [number, number][] = [];
+  for (let i = 0; i < count; i++) {
+    const a = start + (i / count) * Math.PI * 2;
+    const rr = r * between(rnd, 0.8, 1.15);
+    pts.push([x + Math.cos(a) * rr, y + Math.sin(a) * rr]);
+  }
+  return smoothPath(pts, true);
+}
+
+/** Meadow: a tuft of 3–5 grass blades fanning from one root, each a different height and bend. */
+function grassTuft(x: number, y: number, rnd: Rnd): string {
+  const blades = 3 + Math.floor(rnd() * 3);
+  const lean = (rnd() - 0.5) * 0.5;
+  const tall = between(rnd, 4.5, 8);
+  let d = '';
+  for (let i = 0; i < blades; i++) {
+    const t = i - (blades - 1) / 2;
+    const bx = x + t * between(rnd, 0.9, 1.6);
+    const angle = lean + t * between(rnd, 0.22, 0.42);
+    const h = tall * between(rnd, 0.6, 1) * (1 - Math.abs(t) * 0.12);
+    d += stroke(rnd, bx, y, bx + Math.sin(angle) * h, y - Math.cos(angle) * h, 0.25);
+  }
+  return d;
+}
+
+/** Heath: a low clump of heather, a run of small uneven bumps with a sprig or two rising. */
+function heather(x: number, y: number, rnd: Rnd): string {
+  const bumps = 2 + Math.floor(rnd() * 3);
+  let cx = x - bumps * 1.4;
+  let d = `M${n(cx)},${n(y)}`;
+  const tops: [number, number][] = [];
+  for (let i = 0; i < bumps; i++) {
+    const w = between(rnd, 2.2, 3.4);
+    const h = between(rnd, 1.6, 3.2);
+    d += `Q${n(cx + w / 2 + (rnd() - 0.5))},${n(y - h * 1.7)} ${n(cx + w)},${n(y + (rnd() - 0.5) * 0.6)}`;
+    tops.push([cx + w / 2, y - h]);
+    cx += w;
+  }
+  for (const [tx, ty] of tops) {
+    if (rnd() < 0.45) d += stroke(rnd, tx, ty, tx + (rnd() - 0.5) * 2.5, ty - between(rnd, 1.8, 3.2), 0.3);
+  }
+  return d;
+}
+
+/** Scrub: one to three small, lumpy bushes with a tick of ground beneath. */
+function bushes(x: number, y: number, rnd: Rnd): string {
+  const count = 1 + Math.floor(rnd() * 3);
+  let d = '';
+  let left = x;
+  let right = x;
+  for (let i = 0; i < count; i++) {
+    const r = between(rnd, 2, 3.6);
+    const bx = x + (i - (count - 1) / 2) * r * 1.7 + (rnd() - 0.5) * 1.5;
+    d += loop(rnd, bx, y - r, r);
+    left = Math.min(left, bx - r);
+    right = Math.max(right, bx + r);
+  }
+  return d + stroke(rnd, left - 1, y + 0.6, right + 1, y + 0.6 + (rnd() - 0.5), 0.1);
+}
+
+/** Orchard: a small round fruit tree on a short trunk. */
+function fruitTree(x: number, y: number, rnd: Rnd): string {
+  const r = between(rnd, 2.6, 3.8);
+  const trunk = between(rnd, 2, 3.2);
+  return loop(rnd, x + (rnd() - 0.5) * 0.6, y - trunk - r, r) + stroke(rnd, x, y - trunk, x + (rnd() - 0.5) * 0.6, y, 0.1);
+}
+
+/** Farmland: a few parallel furrows at the field's angle, each a little different in length. */
+function furrows(x: number, y: number, rnd: Rnd, angle: number): string {
+  const lines = 3 + Math.floor(rnd() * 2);
+  const a = angle + (rnd() - 0.5) * 0.12;
+  const ux = Math.cos(a);
+  const uy = Math.sin(a);
+  const gap = between(rnd, 2.6, 3.4);
+  let d = '';
+  for (let i = 0; i < lines; i++) {
+    const off = (i - (lines - 1) / 2) * gap;
+    const px = x - uy * off + ux * (rnd() - 0.5) * 3;
+    const py = y + ux * off + uy * (rnd() - 0.5) * 3;
+    const half = between(rnd, 6, 10);
+    d += stroke(rnd, px - ux * half, py - uy * half, px + ux * half, py + uy * half, 0.06);
+  }
+  return d;
+}
+
+/** Wetland: a dash or two of standing water with a few reeds rising from it. */
+function marsh(x: number, y: number, rnd: Rnd): string {
+  const w = between(rnd, 7, 11);
+  let d = stroke(rnd, x - w / 2, y, x + w / 2, y + (rnd() - 0.5) * 0.6, 0.05);
+  if (rnd() < 0.6) {
+    const w2 = w * between(rnd, 0.4, 0.7);
+    const dx = (rnd() - 0.5) * w * 0.5;
+    d += stroke(rnd, x + dx - w2 / 2, y + 2.6, x + dx + w2 / 2, y + 2.6, 0.05);
+  }
+  const reeds = 2 + Math.floor(rnd() * 3);
+  for (let i = 0; i < reeds; i++) {
+    const t = i - (reeds - 1) / 2;
+    const bx = x + t * 1.6 + (rnd() - 0.5) * 0.6;
+    const h = between(rnd, 3.5, 7);
+    d += stroke(rnd, bx, y - 0.6, bx + t * between(rnd, 0.4, 1.1), y - 0.6 - h, 0.2);
+  }
+  return d;
+}
+
+type MarkSpec = {
+  /** Mean distance between marks, px. Orchards stand in rows; everything else is scattered. */
+  spacing: number;
+  rows?: boolean;
+  width: number;
+  draw: (x: number, y: number, rnd: Rnd, angle: number) => string;
 };
 
-/** Layer 3: open-land hatch patterns, kept faint so terrain and labels dominate. */
+/** Hand-drawn marks for each kind of open land, scattered so no grid shows. */
+const MARKS: Record<OpenLandKind, MarkSpec> = {
+  meadow: { spacing: 24, width: 1, draw: grassTuft },
+  heath: { spacing: 20, width: 1, draw: heather },
+  scrub: { spacing: 24, width: 1, draw: bushes },
+  orchard: { spacing: 15, rows: true, width: 1, draw: fruitTree },
+  farmland: { spacing: 30, width: 0.9, draw: furrows },
+  wetland: { spacing: 28, width: 1, draw: marsh },
+};
+
+/** Pen pressure varies from mark to mark: each mark is inked at one of these stroke weights. */
+const PRESSURE = [0.8, 1, 1.2];
+
+/** Layer 3: open land, marked with faint hand-drawn symbols so terrain and labels dominate. */
 export function drawOpenLand(ctx: RenderContext, layer: SVGGElement): void {
-  layer.setAttribute('opacity', '0.22');
+  layer.setAttribute('opacity', '0.32');
+  const { width, height } = ctx.proj;
+  const noise: Noise = ctx.random.noise;
   for (const [kind, features] of Object.entries(ctx.osm.openLand) as [OpenLandKind, OsmFeature[]][]) {
     if (!features.length) continue;
-    const spec = PATTERNS[kind];
-    const id = ctx.id(`hatch-${kind}`);
-    const pattern = el('pattern', {
-      id,
-      width: spec.size,
-      height: spec.size,
-      patternUnits: 'userSpaceOnUse',
-      patternTransform: spec.rotate ? `rotate(${spec.rotate})` : undefined,
-    }, ctx.defs);
-    el('path', {
-      d: spec.d,
-      fill: 'none',
-      stroke: PALETTE.ink,
-      'stroke-width': spec.width ?? 1,
-      'stroke-linecap': 'round',
-    }, pattern);
-    el('path', { d: ctx.proj.path(collection(features)) ?? '', fill: `url(#${id})`, 'fill-rule': 'nonzero' }, layer);
+    const spec = MARKS[kind];
+    const { rng } = ctx.random.fork(`open-${kind}`);
+    const mask = new Mask(width, height);
+    mask.paint([{ d: ctx.proj.path(collection(features)) ?? '', fill: true }]);
+    // Marks gather in loose clumps with thinner ground between, as an engraver would set them,
+    // rather than an even texture. Each kind clumps on its own stretch of the noise field.
+    const shift = kind.length * 97;
+    const clumped = (x: number, y: number) =>
+      spec.rows || rng() < 0.6 + 0.5 * noise(x * 0.012 + shift, y * 0.012 - shift);
+    const accept = (x: number, y: number) => mask.at(x, y) && !ctx.water.at(x, y) && clumped(x, y);
+
+    let points: [number, number][];
+    if (spec.rows) {
+      // Planted in rows, but each tree a little off its line, and the odd one missing.
+      points = [];
+      for (let y = spec.spacing / 2; y < height; y += spec.spacing) {
+        for (let x = spec.spacing / 2; x < width; x += spec.spacing) {
+          const px = x + (rng() - 0.5) * 2.4;
+          const py = y + (rng() - 0.5) * 2.4;
+          if (rng() > 0.1 && accept(px, py)) points.push([px, py]);
+        }
+      }
+    } else {
+      points = poissonDisc(width, height, spec.spacing, rng, accept);
+    }
+
+    const paths = PRESSURE.map(() => '');
+    for (const [x, y] of points) {
+      const rnd = mulberry32(((x * 73856093) ^ (y * 19349663) ^ kind.length) >>> 0);
+      // Furrows share a direction across a stretch of fields, turning only slowly across the map.
+      const angle = 0.5 + noise(x * 0.0007 + 31, y * 0.0007 - 17) * 1.1;
+      paths[Math.floor(rnd() * PRESSURE.length)] += spec.draw(x, y, rnd, angle);
+    }
+    paths.forEach((d, i) => {
+      if (!d) return;
+      el('path', {
+        d,
+        fill: 'none',
+        stroke: PALETTE.ink,
+        'stroke-width': n(spec.width * PRESSURE[i]),
+        'stroke-linecap': 'round',
+        'stroke-linejoin': 'round',
+      }, layer);
+    });
   }
 }
 

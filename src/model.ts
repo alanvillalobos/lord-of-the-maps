@@ -128,4 +128,3 @@ export class MapError extends Error {
   }
 }
 
-export type ProgressReporter = (stage: string) => void;

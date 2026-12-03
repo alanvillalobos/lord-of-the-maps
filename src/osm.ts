@@ -6,7 +6,7 @@ export type OsmFeature = Feature<Geometry, Props>;
 // ---------------------------------------------------------------------------------------------
 // Classification into the renderer's thematic layers.
 
-export type OpenLandKind = 'meadow' | 'grass' | 'farmland' | 'heath' | 'scrub' | 'orchard' | 'wetland';
+export type OpenLandKind = 'meadow' | 'farmland' | 'heath' | 'scrub' | 'orchard' | 'wetland';
 export type RoadClass = 'major' | 'minor' | 'track';
 export type PlaceRank = 'city' | 'town' | 'village' | 'hamlet' | 'suburb' | 'neighbourhood';
 
@@ -47,7 +47,7 @@ export function classify(collection: FeatureCollection): Classified {
     waterAreas: [],
     waterways: { river: [], canal: [], stream: [] },
     forests: [],
-    openLand: { meadow: [], grass: [], farmland: [], heath: [], scrub: [], orchard: [], wetland: [] },
+    openLand: { meadow: [], farmland: [], heath: [], scrub: [], orchard: [], wetland: [] },
     roads: { major: [], minor: [], track: [] },
     railways: [],
     places: [],

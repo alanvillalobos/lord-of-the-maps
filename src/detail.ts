@@ -120,7 +120,7 @@ export function applyDetail(osm: Classified, detail: Detail, proj: MapProjection
     forests: osm.forests,
     openLand: showOpenLand(detail.vegetation)
       ? osm.openLand
-      : { meadow: [], grass: [], farmland: [], heath: [], scrub: [], orchard: [], wetland: [] },
+      : { meadow: [], farmland: [], heath: [], scrub: [], orchard: [], wetland: [] },
     places,
     peaks: osm.peaks,
     namedNatural: detail.vegetation >= 2 ? osm.namedNatural : [],

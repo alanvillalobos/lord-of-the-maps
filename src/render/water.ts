@@ -17,10 +17,6 @@ export function projectPolygons(ctx: RenderContext, geometry: Geometry): Polygon
   return [];
 }
 
-export function ringsToPath(polygons: PolygonRings[]): string {
-  return polygons.map((rings) => rings.map((r) => polyline(r, true)).join('')).join('');
-}
-
 /**
  * The visible outline of a ring: its segments minus any lying along a vector-tile edge, where the
  * shape was cut rather than where the real shoreline or forest edge is.
