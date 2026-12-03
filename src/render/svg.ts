@@ -28,8 +28,10 @@ const LAYER_NAMES = [
   'relief',
   'trees',
   'settlements',
-  'labels',
+  // Names sit above the border and frame, so those spilling past the map's edge stay readable.
+  // They never collide with the title, compass or scale, which are reserved during placement.
   'decorations',
+  'labels',
 ] as const;
 
 let renderCount = 0;
