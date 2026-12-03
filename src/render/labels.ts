@@ -30,7 +30,11 @@ type Anchor =
   | { type: 'point'; x: number; y: number; gap: number }
   | { type: 'area'; x: number; y: number }
   /** `curve`: the name bends along the line (rivers); otherwise it is set straight beside it. */
-  | { type: 'line'; points: Point[]; curve?: boolean };
+  /**
+   * `curve`: the name bends along the line (rivers); otherwise it is set straight beside it.
+   * `fallback`: where to centre the name, set horizontally, when the line is too short for it.
+   */
+  | { type: 'line'; points: Point[]; curve?: boolean; fallback?: Point };
 
 type Candidate = { text: string; rank: number; population: number; weight: number; style: Style; anchor: Anchor };
 
@@ -176,16 +180,20 @@ function buildCandidates(
   // sized by the drawn water it sits in; names over no visible water (pools, museums) are skipped.
   for (const f of ctx.osm.waterLabels) {
     if (f.geometry.type !== 'Point') {
-      // A centre line through a large lake: set the name along it, like a river.
+      // A centre line through a lake: set the name along it, sized to the lake. On smaller-scale
+      // maps the line is often shorter than the name, which is then centred on the lake instead.
       const points = longestLine([f], ctx);
       if (points.length < 2) continue;
+      const lineLength = length(points);
+      const name = f.properties.name!;
+      const size = Math.max(18, Math.min(24, (lineLength / name.length) * 1.5));
       out.push({
-        text: f.properties.name!,
+        text: name,
         rank: 2.5,
         population: 0,
-        weight: length(points),
-        style: { size: 24, italic: true, spacing: 3, fill: PALETTE.inkSoft },
-        anchor: { type: 'line', points },
+        weight: lineLength,
+        style: { size, italic: true, spacing: size >= 20 ? 3 : 1.5, fill: PALETTE.inkSoft },
+        anchor: { type: 'line', points, fallback: pointAlong(points, lineLength / 2).p },
       });
       continue;
     }
@@ -366,19 +374,19 @@ function attempts(c: Candidate, w: number, ctx: RenderContext): Attempt[] {
     ];
   }
 
-  if (c.anchor.type === 'area') {
-    const { x, y } = c.anchor;
+  const areaAttempts = (x: number, y: number) => {
     const base = y + (ascent - descent) / 2;
     const s = size * 0.9;
     return [
       [0, 0], [0, -s], [0, s], [-w / 4, 0], [w / 4, 0], [-w / 4, -s], [w / 4, s], [0, 2 * s],
     ].map(([dx, dy]) => at(x - w / 2 + dx, base + dy));
-  }
+  };
+  if (c.anchor.type === 'area') return areaAttempts(c.anchor.x, c.anchor.y);
 
-  const { points } = c.anchor;
+  const { points, fallback } = c.anchor;
   if (c.anchor.curve) return curvedAttempts(points, w, size, ascent, descent, ctx);
   const total = length(points);
-  if (total < w * 1.15) return [];
+  if (total < w * 1.15) return fallback ? areaAttempts(fallback[0], fallback[1]) : [];
   const out: Attempt[] = [];
   for (const [t, side] of [[0.5, 1], [0.5, -1], [0.33, 1], [0.67, -1], [0.33, -1], [0.67, 1], [0.2, 1], [0.8, -1]] as const) {
     const centre = total * t;
@@ -408,7 +416,8 @@ function attempts(c: Candidate, w: number, ctx: RenderContext): Attempt[] {
       rotation: { angle: (angle * 180) / Math.PI, cx, cy },
     });
   }
-  return out;
+  // A crowded lake line can still take its name centred on the lake.
+  return fallback ? [...out, ...areaAttempts(fallback[0], fallback[1])] : out;
 }
 
 const inside = (inner: Box, outer: Box) =>
