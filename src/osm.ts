@@ -25,6 +25,8 @@ export type Classified = {
   roads: Record<RoadClass, OsmFeature[]>;
   railways: OsmFeature[];
   places: Place[];
+  /** Towns and cities beyond the map's edge, for signpost arrows. */
+  beyond: Place[];
   peaks: OsmFeature[];
   /** Named ridge and arête lines, used to place mountains. */
   ridges: OsmFeature[];
@@ -51,6 +53,7 @@ export function classify(collection: FeatureCollection): Classified {
     roads: { major: [], minor: [], track: [] },
     railways: [],
     places: [],
+    beyond: [],
     peaks: [],
     ridges: [],
     waterLabels: [],
@@ -90,7 +93,7 @@ export function classify(collection: FeatureCollection): Classified {
     }
 
     if (place && p.name && (PLACE_RANKS as string[]).includes(place)) {
-      out.places.push({
+      (p.beyond ? out.beyond : out.places).push({
         rank: place as PlaceRank,
         name: p.name,
         population: Number.parseInt((p.population ?? '').replace(/[^0-9]/g, ''), 10) || 0,

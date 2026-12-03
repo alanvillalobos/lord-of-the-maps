@@ -166,8 +166,58 @@ export async function fetchMapFeatures(
   // Detailed tiles name only nearby water; the names of large bays and seas come from a few
   // regional tiles. Their name lines often run beyond the map, so they skip the inside filter.
   const known = new Set(inside.map((f) => f.properties?.water_label && f.properties.name).filter(Boolean));
-  const seaNames = (await fetchSeaNames(bounds, zoom)).filter((f) => !known.has(f.properties?.name));
-  return { features: { type: 'FeatureCollection', features: [...inside, ...seaNames] }, zoom };
+  const [seaFeatures, neighbours] = await Promise.all([fetchSeaNames(bounds, zoom), fetchNeighbours(centre, shape)]);
+  const seaNames = seaFeatures.filter((f) => !known.has(f.properties?.name));
+  return { features: { type: 'FeatureCollection', features: [...inside, ...seaNames, ...neighbours] }, zoom };
+}
+
+/** Fetch one tile from the first source that answers, or nothing: for optional extras. */
+async function fetchOptionalTile(tile: TileId): Promise<Feature[]> {
+  for (const source of TILE_SOURCES) {
+    try {
+      const bytes = await fetchTileFrom(source, tile);
+      return bytes ? decodeTile(bytes, tile) : [];
+    } catch {
+      // Try the next source.
+    }
+  }
+  return [];
+}
+
+/** How far from the centre to look for a larger town or city beyond the map's edge. */
+export function neighbourReachKm(shape: MapShape): number {
+  const { halfW, halfH } = halfExtentsKm(shape);
+  return Math.min(100, Math.max(30, 4 * Math.max(halfW, halfH)));
+}
+
+/**
+ * Towns and cities beyond the map's edge but within reach, from a few low-zoom regional tiles,
+ * tagged `beyond` so the map can point arrows at them. Missing tiles are skipped.
+ */
+async function fetchNeighbours(centre: Coordinates, shape: MapShape): Promise<Feature[]> {
+  const reach = neighbourReachKm(shape);
+  const kmPerDegLon = 111.32 * Math.cos((centre.lat * Math.PI) / 180);
+  const area: Bounds = {
+    south: centre.lat - reach / KM_PER_DEG_LAT,
+    north: centre.lat + reach / KM_PER_DEG_LAT,
+    west: centre.lon - reach / kmPerDegLon,
+    east: centre.lon + reach / kmPerDegLon,
+  };
+  let z = 10;
+  while (z > 7 && tilesFor(area, z).length > 9) z--;
+  const pieces = await Promise.all(tilesFor(area, z).map(fetchOptionalTile));
+  const inside = new Set(keepInside(pieces.flat(), centre, shape));
+  const seen = new Set<string>();
+  return pieces.flat().filter((f) => {
+    const p = f.properties ?? {};
+    if ((p.place !== 'city' && p.place !== 'town') || f.geometry.type !== 'Point' || inside.has(f)) return false;
+    const [lon, lat] = f.geometry.coordinates;
+    if (Math.hypot((lon - centre.lon) * kmPerDegLon, (lat - centre.lat) * KM_PER_DEG_LAT) > reach) return false;
+    if (seen.has(p.name)) return false;
+    seen.add(p.name);
+    p.beyond = 'yes';
+    return true;
+  });
 }
 
 /** Zoom of the regional tiles that carry the names of large bays and seas. */
@@ -181,17 +231,7 @@ const SEA_LABELS = new Set(['bay', 'ocean', 'sea', 'strait']);
 async function fetchSeaNames(bounds: Bounds, zoom: number): Promise<Feature[]> {
   if (zoom <= REGIONAL_ZOOM) return [];
   const tiles = tilesFor(bounds, REGIONAL_ZOOM);
-  const pieces = await Promise.all(tiles.map(async (tile) => {
-    for (const source of TILE_SOURCES) {
-      try {
-        const bytes = await fetchTileFrom(source, tile);
-        return bytes ? decodeTile(bytes, tile) : [];
-      } catch {
-        // Try the next source.
-      }
-    }
-    return [];
-  }));
+  const pieces = await Promise.all(tiles.map(fetchOptionalTile));
   const names = pieces.flat().filter((f) => SEA_LABELS.has(String(f.properties?.water_label)) && f.geometry.type !== 'Point');
   return stitchLines(names, REGIONAL_ZOOM);
 }

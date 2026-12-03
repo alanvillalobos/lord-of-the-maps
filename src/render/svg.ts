@@ -8,6 +8,7 @@ import { decorationBoxes, drawDecorations, layoutTitle } from './decorations';
 import { SVG_NS, el } from './dom';
 import { drawLabels, labelFrame, placeLabels } from './labels';
 import { Mask, SpacingIndex } from './mask';
+import { drawSignposts, placeSignposts } from './signposts';
 import { drawParchment } from './parchment';
 import { createRandom } from './random';
 import { drawRoutes } from './routes';
@@ -147,6 +148,9 @@ function compose(data: MapData, measure: Measure, detail: Detail, options: Rende
   const peaks = placePeaks(ctx);
   const title = layoutTitle(ctx, classified.places);
   const reserved = [title.box, ...decorationBoxes(ctx), ...(home ? [home] : [])];
+  // Arrows toward larger towns and cities beyond the edge, placed before names so names avoid them.
+  const signposts = placeSignposts(ctx, classified.places, reserved);
+  for (const s of signposts) reserved.push(...s.boxes);
   const labels = placeLabels(ctx, marks, peaks, reserved);
   // A hamlet whose name found no room is left out rather than drawn as a nameless cottage.
   const named = new Set(labels.map((l) => l.text));
@@ -161,6 +165,7 @@ function compose(data: MapData, measure: Measure, detail: Detail, options: Rende
   drawSettlements(ctx, layers.settlements, drawn);
   drawLabels(layers.labels, labels, ctx.id);
   drawDecorations(ctx, layers.decorations, title);
+  drawSignposts(layers.decorations, signposts);
 
   return { svg, stats: { labels: labels.length, relief: relief.length, settlements: drawn.length } };
 }
