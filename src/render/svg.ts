@@ -145,7 +145,7 @@ function compose(data: MapData, measure: Measure, detail: Detail): { svg: SVGSVG
   drawRelief(ctx, layers.relief, relief);
   drawTrees(ctx, layers.trees, forestPath);
   drawSettlements(layers.settlements, marks);
-  drawLabels(layers.labels, labels);
+  drawLabels(layers.labels, labels, ctx.id);
   drawDecorations(ctx, layers.decorations, title);
 
   return { svg, stats: { labels: labels.length, relief: relief.length, settlements: marks.length } };

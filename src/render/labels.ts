@@ -5,7 +5,7 @@ import { PALETTE } from '../model';
 import type { OsmFeature } from '../osm';
 import type { MapProjection, Point } from '../projection';
 import type { RenderContext } from './context';
-import { type Box, boxesOverlap, el, length, n, pointAlong } from './dom';
+import { type Box, boxesOverlap, el, length, n, pointAlong, polyline, resample } from './dom';
 import { type ReliefGlyph, glyphBox } from './relief';
 import { type SettlementMark, markBox } from './settlements';
 
@@ -29,7 +29,8 @@ type Style = { size: number; italic: boolean; spacing: number; fill: string; upp
 type Anchor =
   | { type: 'point'; x: number; y: number; gap: number }
   | { type: 'area'; x: number; y: number }
-  | { type: 'line'; points: Point[] };
+  /** `curve`: the name bends along the line (rivers); otherwise it is set straight beside it. */
+  | { type: 'line'; points: Point[]; curve?: boolean };
 
 type Candidate = { text: string; rank: number; population: number; weight: number; style: Style; anchor: Anchor };
 
@@ -39,6 +40,8 @@ export type PlacedLabel = {
   y: number;
   style: Style;
   rotation?: { angle: number; cx: number; cy: number };
+  /** Baseline for a name set along a curve (`<textPath>`), read left to right; text centred on it. */
+  path?: Point[];
 };
 
 const SETTLEMENT_STYLE: Record<SettlementMark['place']['rank'], Style & { rank: number }> = {
@@ -127,7 +130,7 @@ function buildCandidates(
         population: 0,
         weight: length(points),
         style: { size: kind === 'river' ? 19 : 14, italic: true, spacing: kind === 'river' ? 2 : 1, fill: PALETTE.inkSoft },
-        anchor: { type: 'line', points },
+        anchor: { type: 'line', points, curve: true },
       });
     }
   }
@@ -229,7 +232,117 @@ function buildCandidates(
   return out.sort((a, b) => a.rank - b.rank || b.population - a.population || b.weight - a.weight || a.text.localeCompare(b.text));
 }
 
-type Attempt = { x: number; y: number; box: Box; rotation?: PlacedLabel['rotation'] };
+type Attempt = {
+  x: number;
+  y: number;
+  box: Box;
+  rotation?: PlacedLabel['rotation'];
+  /** Curved names: the baseline, and boxes along it that stand in for the label's footprint. */
+  path?: Point[];
+  boxes?: Box[];
+};
+
+/** The part of a polyline between two distances along it. */
+function slice(points: Point[], from: number, to: number): Point[] {
+  const out: Point[] = [pointAlong(points, from).p];
+  let walked = 0;
+  for (let i = 1; i < points.length; i++) {
+    walked += Math.hypot(points[i][0] - points[i - 1][0], points[i][1] - points[i - 1][1]);
+    if (walked > from && walked < to) out.push(points[i]);
+    if (walked >= to) break;
+  }
+  out.push(pointAlong(points, to).p);
+  return out;
+}
+
+/** Moving-average smoothing; the ends stay put. */
+function smooth(points: Point[], radius: number, passes: number): Point[] {
+  let pts = points;
+  for (let pass = 0; pass < passes; pass++) {
+    pts = pts.map((p, i) => {
+      if (i === 0 || i === pts.length - 1) return p;
+      const r = Math.min(radius, i, pts.length - 1 - i);
+      let x = 0;
+      let y = 0;
+      for (let k = i - r; k <= i + r; k++) {
+        x += pts[k][0];
+        y += pts[k][1];
+      }
+      return [x / (2 * r + 1), y / (2 * r + 1)] as Point;
+    });
+  }
+  return pts;
+}
+
+/** Shift every point of a polyline sideways by `offset` (positive: right of travel, i.e. below). */
+function offsetLine(points: Point[], offset: number): Point[] {
+  return points.map((p, i) => {
+    const a = points[Math.max(0, i - 1)];
+    const b = points[Math.min(points.length - 1, i + 1)];
+    const len = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+    return [p[0] - ((b[1] - a[1]) / len) * offset, p[1] + ((b[0] - a[0]) / len) * offset] as Point;
+  });
+}
+
+/** Largest change of heading (radians) over any stretch of `span` samples. */
+function maxBend(points: Point[], span: number): number {
+  const heading = (i: number) => Math.atan2(points[i + 1][1] - points[i][1], points[i + 1][0] - points[i][0]);
+  let worst = 0;
+  for (let i = 0; i + span + 1 < points.length; i++) {
+    let turn = Math.abs(heading(i + span) - heading(i));
+    if (turn > Math.PI) turn = 2 * Math.PI - turn;
+    worst = Math.max(worst, turn);
+  }
+  return worst;
+}
+
+/**
+ * Names that bend with a river, as Tolkien lettered the Anduin or the Running. A stretch of the
+ * river a little longer than the name is smoothed, oriented to read left to right and offset to one
+ * bank; stretches that bend too sharply for lettering are skipped.
+ */
+function curvedAttempts(points: Point[], w: number, size: number, ascent: number, descent: number, ctx: RenderContext): Attempt[] {
+  const total = length(points);
+  const span = w * 1.25;
+  if (total < span) return [];
+  const step = Math.max(3, size * 0.3);
+  const gap = size * 0.3;
+  const out: Attempt[] = [];
+  for (const [t, side] of [[0.5, 1], [0.5, -1], [0.33, 1], [0.67, -1], [0.33, -1], [0.67, 1], [0.2, 1], [0.8, -1]] as const) {
+    const centre = total * t;
+    if (centre - span / 2 < 0 || centre + span / 2 > total) continue;
+    let centreLine = smooth(resample(slice(points, centre - span / 2, centre + span / 2), step), Math.round(size / step), 3);
+    if (centreLine.length < 4) continue;
+    if (centreLine[centreLine.length - 1][0] < centreLine[0][0]) centreLine = centreLine.reverse();
+    // Lettering on a tight bend crowds on one side and splays on the other.
+    if (maxBend(centreLine, Math.max(1, Math.round(size / step))) > 0.45) continue;
+    if (maxBend(centreLine, centreLine.length - 2) > 1.2) continue;
+    // Below the river the baseline sits a full letter height off; above it, just clear of the line.
+    const baseline = offsetLine(centreLine, side > 0 ? gap + ascent : -(gap + descent));
+    const baseLength = length(baseline);
+    if (baseLength < w * 1.02) continue;
+    if (!baseline.every(([x, y]) => ctx.proj.inside(x, y, size * 0.4))) continue;
+
+    // Footprint: overlapping squares along the lettered part of the baseline, lifted to mid-height.
+    const half = (ascent + descent) / 2;
+    const lift = (ascent - descent) / 2;
+    const boxes: Box[] = [];
+    for (let d = (baseLength - w) / 2; d <= (baseLength + w) / 2 + 0.01; d += half) {
+      const { p, dx, dy } = pointAlong(baseline, Math.min(d, baseLength));
+      const cx = p[0] + dy * lift;
+      const cy = p[1] - dx * lift;
+      boxes.push({ x0: cx - half, y0: cy - half, x1: cx + half, y1: cy + half });
+    }
+    const box = {
+      x0: Math.min(...boxes.map((b) => b.x0)),
+      y0: Math.min(...boxes.map((b) => b.y0)),
+      x1: Math.max(...boxes.map((b) => b.x1)),
+      y1: Math.max(...boxes.map((b) => b.y1)),
+    };
+    out.push({ x: 0, y: 0, box, path: baseline, boxes });
+  }
+  return out;
+}
 
 function attempts(c: Candidate, w: number, ctx: RenderContext): Attempt[] {
   const { size } = c.style;
@@ -263,6 +376,7 @@ function attempts(c: Candidate, w: number, ctx: RenderContext): Attempt[] {
   }
 
   const { points } = c.anchor;
+  if (c.anchor.curve) return curvedAttempts(points, w, size, ascent, descent, ctx);
   const total = length(points);
   if (total < w * 1.15) return [];
   const out: Attempt[] = [];
@@ -324,15 +438,16 @@ export function placeLabels(
     const text = c.style.upper ? c.text.toLocaleUpperCase() : c.text;
     if (usedText.has(text)) continue;
     const w = ctx.measure(text, c.style.size, c.style.italic, c.style.spacing);
+    const pad = (b: Box): Box => ({ x0: b.x0 - 2, y0: b.y0 - 1, x1: b.x1 + 2, y1: b.y1 + 1 });
     for (const attempt of attempts(c, w, ctx)) {
-      const box = { x0: attempt.box.x0 - 2, y0: attempt.box.y0 - 1, x1: attempt.box.x1 + 2, y1: attempt.box.y1 + 1 };
-      if (!inside(box, frame)) continue;
-      if (placedBoxes.some((b) => boxesOverlap(b, box))) continue;
-      if (markBoxes.some((b) => boxesOverlap(b, box))) continue;
-      placed.push({ text, x: attempt.x, y: attempt.y, style: c.style, rotation: attempt.rotation });
-      placedBoxes.push(box);
+      if (!inside(pad(attempt.box), frame)) continue;
+      const boxes = (attempt.boxes ?? [attempt.box]).map(pad);
+      if (boxes.some((box) => placedBoxes.some((b) => boxesOverlap(b, box)))) continue;
+      if (boxes.some((box) => markBoxes.some((b) => boxesOverlap(b, box)))) continue;
+      placed.push({ text, x: attempt.x, y: attempt.y, style: c.style, rotation: attempt.rotation, path: attempt.path });
+      placedBoxes.push(...boxes);
       usedText.add(text);
-      ctx.blocked.addBox(box);
+      for (const box of boxes) ctx.blocked.addBox(box);
       break;
     }
   }
@@ -340,12 +455,16 @@ export function placeLabels(
 }
 
 /** Layer 12: real names in IM FELL English with a thin parchment halo. */
-export function drawLabels(layer: SVGGElement, labels: PlacedLabel[]): void {
-  for (const label of labels) {
+export function drawLabels(layer: SVGGElement, labels: PlacedLabel[], id: (name: string) => string): void {
+  const defs = el('defs', {}, layer);
+  labels.forEach((label, i) => {
     const { size, italic, spacing, fill } = label.style;
+    const pathId = id(`label-path-${i}`);
+    if (label.path) el('path', { id: pathId, d: polyline(label.path) }, defs);
     const node = el('text', {
-      x: n(label.x),
-      y: n(label.y),
+      x: label.path ? undefined : n(label.x),
+      y: label.path ? undefined : n(label.y),
+      'text-anchor': label.path ? 'middle' : undefined,
       'font-size': n(size),
       'font-style': italic ? 'italic' : undefined,
       'letter-spacing': spacing ? n(spacing) : undefined,
@@ -359,6 +478,10 @@ export function drawLabels(layer: SVGGElement, labels: PlacedLabel[]): void {
         ? `rotate(${n(label.rotation.angle)} ${n(label.rotation.cx)} ${n(label.rotation.cy)})`
         : undefined,
     }, layer);
-    node.textContent = label.text;
-  }
+    if (label.path) {
+      el('textPath', { href: `#${pathId}`, startOffset: '50%' }, node).textContent = label.text;
+    } else {
+      node.textContent = label.text;
+    }
+  });
 }

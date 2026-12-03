@@ -165,7 +165,7 @@ function conifer(x: number, y: number, r: number, rnd: () => number): string {
 }
 
 /** Crown radius for a given tree spacing: wide enough that neighbours overlap, as in Mirkwood. */
-const crownRadius = (spacing: number) => Math.max(9, Math.min(18, spacing * 0.8));
+const crownRadius = (spacing: number) => Math.max(7, Math.min(14, spacing * 0.8));
 
 export function drawTrees(ctx: RenderContext, layer: SVGGElement, forestPath: string): void {
   const spacing = TREE_SPACING[ctx.detail.vegetation];

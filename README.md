@@ -40,7 +40,7 @@ The **Overall** slider (Sparse → Full, default Medium) moves six per-layer sli
 | Roads & railways | every road class down to footpaths (residential and unclassified roads are one "minor" class in the tiles) | motorway, trunk and primary roads only; no railways |
 | Rivers & lakes | all rivers, canals, streams and lakes | rivers and large lakes only |
 | Mountains | 44 px spacing: every mapped peak, dense ridges | 115 px spacing: only the highest peaks, sparse ridges |
-| Forests & fields | packed trees every 17 px, field hatching | forest wash only |
+| Forests & fields | packed trees every 14 px, field hatching | forest wash only |
 | Settlements | every place rank | cities, towns and the top five villages |
 | Names | 80 labels at normal size | 12 labels at 1.6× size |
 
@@ -56,6 +56,7 @@ The look follows J.R.R. Tolkien's own maps, especially *Wilderland* (1937) and h
 - **Ranges:** mapped ridges, and links between neighbouring summits (never across water), are walked with overlapping peaks and smaller foothills on alternating sides.
 - **Forests:** packed broadleaves with cloud-like scalloped crowns, plus patches of spiky conifers, drawn back to front in ink on parchment. Edge trees stand whole rather than clipped, over a faint wash.
 - **Lines:** major roads are a thin double line, minor roads a single pen line, and tracks are dotted. A faint displacement filter gives water, rivers and roads a hand tremor.
+- **River names** bend along the river (SVG `<textPath>`), set beside a smoothed stretch of it and reading left to right. Stretches that bend too sharply for lettering are skipped. Other names stay straight.
 - **Coasts:** parallel waterlines run out in the water, following a simplified shore so piers and marinas don't tangle them.
 
 ## Where the data comes from
