@@ -40,7 +40,7 @@ The **Overall** slider (Sparse → Full, default Medium) moves six per-layer sli
 | Roads & railways | every road class down to footpaths (residential and unclassified roads are one "minor" class in the tiles) | motorway, trunk and primary roads only; no railways |
 | Rivers & lakes | all rivers, canals, streams and lakes | rivers and large lakes only |
 | Mountains | 44 px spacing: every mapped peak, dense ridges | 115 px spacing: only the highest peaks, sparse ridges |
-| Forests & fields | packed trees every 14 px, field hatching | forest wash only |
+| Forests & fields | packed trees every 11 px, field hatching | forest wash only |
 | Settlements | every place rank | cities, towns and the top five villages |
 | Names | 80 labels at normal size | 12 labels at 1.6× size |
 
@@ -52,9 +52,10 @@ All procedural choices (ink jitter, symbol placement, tree rotation) use a seed 
 
 The look follows J.R.R. Tolkien's own maps, especially *Wilderland* (1937) and his Beleriand map (see [reference/](reference/)). No artwork is copied: every symbol is drawn procedurally.
 
-- **Mountains:** jagged pen outlines with a shoulder and a notch on each slope. The east face of the tallest peaks is inked solid, as on the Misty Mountains, and smaller peaks have hatched east faces. Short horizontal strokes shade the west face, and skirt strokes trail from the foot.
+- **Mountains:** five shapes, after the Middle-earth and Wilderland maps: tall spires, saw-toothed crests, twin summits with a saddle, crags that break off eastwards in a stepped cliff, and rounded domes. The east face of tall peaks is inked solid, as on the Misty Mountains. Other east faces are hatched, either across the face or down the slope. Short strokes shade the west face, and skirt strokes trail from the foot. All shading is clipped to the mountain's outline.
 - **Ranges:** mapped ridges, and links between neighbouring summits (never across water), are walked with overlapping peaks and smaller foothills on alternating sides.
 - **Forests:** packed broadleaves with cloud-like scalloped crowns, plus patches of spiky conifers, drawn back to front in ink on parchment. Edge trees stand whole rather than clipped, over a faint wash.
+- **Freehand variation:** every mountain and tree is drawn with its own random proportions and strokes, so no two match. Slopes break at a varying number of notches and meet at the summit. Hatching varies in spacing, length and angle, and pen pressure varies from stroke to stroke. Tree crowns lean and have uneven lobes, and conifers' two sides are drawn separately.
 - **Lines:** major roads are a thin double line, minor roads a single pen line, and tracks are dotted. A faint displacement filter gives water, rivers and roads a hand tremor.
 - **River names** bend along the river (SVG `<textPath>`), set beside a smoothed stretch of it and reading left to right. Stretches that bend too sharply for lettering are skipped. Other names stay straight.
 - **Coasts:** parallel waterlines run out in the water, following a simplified shore so piers and marinas don't tangle them.

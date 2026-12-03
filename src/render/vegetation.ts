@@ -113,59 +113,89 @@ function poissonDisc(
 type Noise = (x: number, y: number) => number;
 
 /**
- * A broadleaf tree as in Tolkien's Mirkwood: a cloud of scalloped lobes over a flat-ish base,
- * a short trunk and a tick of ground. `r` is the crown radius.
+ * A broadleaf tree as in Tolkien's Mirkwood: a cloud of scalloped lobes over a scooped base, a
+ * short trunk and sometimes a tick of ground. Drawn freehand, so no two match: the crown leans and
+ * squashes, lobes come in uneven sizes with lopsided bulges, and the pen rarely closes the outline
+ * exactly where it began. `r` is the crown radius.
  */
 function broadleaf(x: number, y: number, r: number, rnd: () => number): string {
-  const cy = y - r * 1.05;
-  const lobes = 4 + Math.floor(rnd() * 3);
-  // Lobe points run from the lower left, over the top, to the lower right.
-  const start = Math.PI * (0.92 + rnd() * 0.06);
-  const end = Math.PI * (2.08 - rnd() * 0.06);
-  // Taller than wide, like Mirkwood's crowns.
-  const pt = (a: number, k = 1) => [x + Math.cos(a) * r * 0.9 * k, cy + Math.sin(a) * r * 1.05 * k] as const;
-  let [px, py] = pt(start);
+  const lean = (rnd() - 0.5) * r * 0.3;
+  const rx = r * (0.78 + rnd() * 0.22);
+  const ry = r * (0.95 + rnd() * 0.22);
+  const cx = x + lean;
+  const cy = y - ry - r * 0.05;
+  // Lobe points run from the lower left, over the top, to the lower right, unevenly spaced.
+  const start = Math.PI * (0.9 + rnd() * 0.1);
+  const end = Math.PI * (2.1 - rnd() * 0.1);
+  const lobes = 4 + Math.floor(rnd() * 4);
+  const weights = Array.from({ length: lobes }, () => 0.55 + rnd());
+  const sum = weights.reduce((a, b) => a + b, 0);
+  const pt = (a: number, k: number): [number, number] => [cx + Math.cos(a) * rx * k, cy + Math.sin(a) * ry * k];
+
+  let [px, py] = pt(start, 0.95 + rnd() * 0.1);
+  const [sx, sy] = [px, py];
   let d = `M${n(px)},${n(py)}`;
-  for (let i = 1; i <= lobes; i++) {
-    const a = start + ((end - start) * i) / lobes;
-    const [qx, qy] = pt(a, 0.92 + rnd() * 0.14);
-    const bulge = Math.hypot(qx - px, qy - py) * (0.52 + rnd() * 0.12);
-    d += `A${n(bulge)},${n(bulge)} 0 0,1 ${n(qx)},${n(qy)}`;
+  let a = start;
+  for (const w of weights) {
+    a += ((end - start) * w) / sum;
+    const [qx, qy] = pt(a, 0.88 + rnd() * 0.2);
+    const len = Math.hypot(qx - px, qy - py) || 1;
+    // Outward bulge, pushed a little forwards or back along the lobe so it is never symmetrical.
+    const bulge = len * (0.6 + rnd() * 0.45);
+    const slide = len * (rnd() - 0.5) * 0.35;
+    const tx = (qx - px) / len;
+    const ty = (qy - py) / len;
+    const ctlX = (px + qx) / 2 + ty * bulge + tx * slide;
+    const ctlY = (py + qy) / 2 - tx * bulge + ty * slide;
+    d += `Q${n(ctlX)},${n(ctlY)} ${n(qx)},${n(qy)}`;
     [px, py] = [qx, qy];
   }
-  // Slightly scooped underside back to the start, then trunk and ground.
-  const [sx, sy] = pt(start);
-  d += `Q${n(x)},${n(cy + r * 0.55)} ${n(sx)},${n(sy)}Z`;
-  // A stub of trunk; in a packed forest the tree in front hides the rest.
-  const trunkTop = cy + r * 0.7;
-  d += `M${n(x)},${n(trunkTop)}L${n(x + (rnd() - 0.5))},${n(y)}`;
-  if (rnd() < 0.3) d += `M${n(x - r * 0.3)},${n(y)}L${n(x + r * 0.25)},${n(y)}`;
+  // Scooped underside back towards the start, landing a touch short or past it.
+  const miss = (rnd() - 0.5) * r * 0.15;
+  const [ux, uy] = [cx + (rnd() - 0.5) * r * 0.3, cy + ry * (0.35 + rnd() * 0.35)];
+  d += `Q${n(ux)},${n(uy)} ${n(sx + miss)},${n(sy + miss * 0.5)}`;
+  // A stub of trunk, slightly bent, starting from the underside's lowest point; in a packed forest
+  // the tree in front hides the rest.
+  const trunkTop = (py + sy) / 4 + uy / 2;
+  const footX = x + (rnd() - 0.5) * 1.5;
+  d += `M${n((px + sx) / 4 + ux / 2)},${n(trunkTop)}Q${n(x + (rnd() - 0.5) * 2)},${n((trunkTop + y) / 2)} ${n(footX)},${n(y)}`;
+  if (rnd() < 0.3) d += `M${n(footX - r * (0.2 + rnd() * 0.2))},${n(y + (rnd() - 0.5))}L${n(footX + r * (0.15 + rnd() * 0.2))},${n(y + (rnd() - 0.5))}`;
   return d;
 }
 
-/** A spiky conifer: a narrow spire whose sides step outwards in ragged tiers. */
+/**
+ * A spiky conifer: a narrow spire whose sides step outwards in ragged tiers. Each side is drawn on
+ * its own, so tiers don't line up across the trunk, and the spire may lean.
+ */
 function conifer(x: number, y: number, r: number, rnd: () => number): string {
-  const h = r * 2.6;
-  const w = r * 0.75;
+  const h = r * (2.3 + rnd() * 0.6);
   const top = y - h;
-  const baseY = top + h * 0.85;
+  const baseY = top + h * (0.8 + rnd() * 0.08);
+  const apex: [number, number] = [x + (rnd() - 0.5) * r * 0.3, top];
   const tiers = 3 + Math.floor(rnd() * 2);
-  // Right side, top to bottom: each tier juts out, then steps back in under the next.
-  const right: [number, number][] = [];
-  for (let i = 1; i <= tiers; i++) {
-    const t = i / tiers;
-    const ty = top + (baseY - top) * t;
-    right.push([x + w * t, ty]);
-    if (i < tiers) right.push([x + w * t * 0.55, ty - h * 0.02]);
-  }
-  const left = right.map(([px, py]) => [2 * x - px, py] as [number, number]).reverse();
-  const outline = [[x, top] as [number, number], ...right, ...left];
+  // One side, top to bottom: each tier juts out, then steps back in under the next.
+  const side = (dir: number) => {
+    const w = r * (0.62 + rnd() * 0.25);
+    const pts: [number, number][] = [];
+    for (let i = 1; i <= tiers; i++) {
+      const t = Math.min(1, (i + (rnd() - 0.5) * 0.35) / tiers);
+      const ty = top + (baseY - top) * t;
+      const cx = apex[0] + (x - apex[0]) * t;
+      pts.push([cx + dir * w * t * (0.85 + rnd() * 0.3), ty + (rnd() - 0.5) * 1.2]);
+      if (i < tiers) pts.push([cx + dir * w * t * (0.4 + rnd() * 0.25), ty - h * (0.01 + rnd() * 0.03)]);
+    }
+    return pts;
+  };
+  const right = side(1);
+  const left = side(-1).reverse();
+  const outline = [apex, ...right, ...left];
+  const trunkX = x + (rnd() - 0.5) * 1.2;
   return `${outline.map(([px, py], i) => `${i ? 'L' : 'M'}${n(px)},${n(py)}`).join('')}Z` +
-    `M${n(x)},${n(baseY)}L${n(x)},${n(y)}`;
+    `M${n(x)},${n(baseY)}L${n(trunkX)},${n(y + (rnd() - 0.5))}`;
 }
 
 /** Crown radius for a given tree spacing: wide enough that neighbours overlap, as in Mirkwood. */
-const crownRadius = (spacing: number) => Math.max(7, Math.min(14, spacing * 0.8));
+const crownRadius = (spacing: number) => Math.max(6, Math.min(11, spacing * 0.8));
 
 export function drawTrees(ctx: RenderContext, layer: SVGGElement, forestPath: string): void {
   const spacing = TREE_SPACING[ctx.detail.vegetation];
@@ -195,7 +225,8 @@ export function drawTrees(ctx: RenderContext, layer: SVGGElement, forestPath: st
       d,
       fill: PALETTE.parchment,
       stroke: PALETTE.ink,
-      'stroke-width': 0.95,
+      // Pen pressure varies from tree to tree.
+      'stroke-width': n(0.8 + rnd() * 0.35),
       'stroke-linejoin': 'round',
       'stroke-linecap': 'round',
     }, layer);

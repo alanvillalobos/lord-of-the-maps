@@ -4,7 +4,7 @@ import { PALETTE } from '../model';
 import type { OsmFeature } from '../osm';
 import type { Point } from '../projection';
 import type { RenderContext } from './context';
-import { type Box, el, length, n, penLine, polyline, resample } from './dom';
+import { type Box, el, handPoints, handStroke, length, n, pointAlong, polyline, resample, smoothPath } from './dom';
 import { mulberry32 } from './random';
 
 /**
@@ -144,37 +144,139 @@ export function placeRidges(ctx: RenderContext, peaks: Map<OsmFeature, ReliefGly
   return glyphs;
 }
 
-type Noise = (x: number, y: number) => number;
 
 const lerp = (a: Point, b: Point, t: number): Point => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
 
 /**
- * One slope from foot to summit with a shoulder and a notch part-way up, as in the Wilderland
- * Misty Mountains: never a clean straight edge. `out` pushes the shoulder away from the peak's axis.
+ * One slope from foot to summit, never a clean straight edge: as in the Wilderland Misty Mountains
+ * it breaks at one or two shoulders and notches, placed differently on every slope. `out` pushes
+ * the shoulders away from the peak's axis. Returned from foot to summit.
  */
 function slope(foot: Point, apex: Point, out: number, rnd: () => number): Point[] {
-  const at = 0.45 + rnd() * 0.15;
   const len = Math.hypot(apex[0] - foot[0], apex[1] - foot[1]) || 1;
-  const nx = (-(apex[1] - foot[1]) / len) * out;
-  const ny = ((apex[0] - foot[0]) / len) * out;
-  const shoulder = lerp(foot, apex, at);
-  const notch = lerp(foot, apex, at + 0.08);
-  return [
-    foot,
-    lerp(foot, apex, at * 0.5),
-    [shoulder[0] + nx, shoulder[1] + ny],
-    [notch[0] - nx * 0.4, notch[1] - ny * 0.4],
-    lerp(foot, apex, 0.82),
-    apex,
-  ];
+  const nx = -(apex[1] - foot[1]) / len;
+  const ny = (apex[0] - foot[0]) / len;
+  const at = (t: number, push: number): Point => {
+    const p = lerp(foot, apex, t);
+    return [p[0] + nx * push, p[1] + ny * push];
+  };
+  const pts: Point[] = [foot, at(0.15 + rnd() * 0.15, out * (rnd() - 0.3) * 0.5)];
+  const breaks = rnd() < 0.25 ? 0 : rnd() < 0.7 ? 1 : 2;
+  let t = 0.35 + rnd() * 0.1;
+  for (let b = 0; b < breaks; b++) {
+    const size = 0.5 + rnd() * 0.8;
+    pts.push(at(t, out * size), at(t + 0.05 + rnd() * 0.06, -out * 0.4 * size));
+    t += 0.2 + rnd() * 0.12;
+  }
+  if (t < 0.85) pts.push(at(0.8 + rnd() * 0.08, out * (rnd() - 0.5) * 0.4));
+  pts.push(apex);
+  return pts;
 }
 
 /**
- * A peak in the manner of Tolkien's Wilderland: a jagged pen outline over parchment, the east face
- * inked solid (large peaks) or hatched (small ones), short horizontal strokes on the lit west face,
- * and a few skirt strokes trailing from the foot.
+ * The kinds of mountain on Tolkien's Middle-earth and Wilderland maps: tall spires, saw-toothed
+ * crests, twin summits with a saddle, crags that break off in a cliff, and older, rounded domes.
+ */
+type PeakShape = 'spire' | 'jagged' | 'twin' | 'crag' | 'dome';
+
+function pickShape(rnd: () => number): PeakShape {
+  const r = rnd();
+  return r < 0.3 ? 'spire' : r < 0.55 ? 'jagged' : r < 0.7 ? 'twin' : r < 0.85 ? 'crag' : 'dome';
+}
+
+/**
+ * A peak's outline as two runs that meet at `apex`, the summit whose east face is shaded:
+ * `left` from the west foot up to it and `right` from it down to the east foot.
+ */
+type Profile = { left: Point[]; right: Point[]; apex: Point; solidOk: boolean };
+
+function profile(shape: PeakShape, cx: number, base: number, pw: number, ph: number, skew: number, rnd: () => number): Profile {
+  // Crests with several summits need a broader base, or their outer slopes stand near vertical.
+  if (shape === 'twin' || shape === 'jagged') {
+    pw *= 1.3;
+    ph *= 0.92;
+  }
+  const L: Point = [cx - pw / 2 + (rnd() - 0.5) * pw * 0.1, base + (rnd() - 0.5) * ph * 0.04];
+  const R: Point = [cx + pw / 2 + (rnd() - 0.5) * pw * 0.1, base + (rnd() - 0.5) * ph * 0.04];
+  const jag = ph * (0.04 + rnd() * 0.05);
+  const at = (fx: number, fy: number): Point => [cx + pw * fx, base - ph * fy];
+  switch (shape) {
+    case 'jagged': {
+      // A saw-toothed crest: the summit and one or two lesser teeth falling away to the east.
+      const apex = at(-0.12 + skew / pw, 1);
+      const right: Point[] = [apex];
+      const teeth = 1 + Math.floor(rnd() * 2);
+      let x = apex[0];
+      let h = 1;
+      for (let k = 0; k < teeth; k++) {
+        const stepX = (R[0] - x) / (teeth - k + 1);
+        h *= 0.62 + rnd() * 0.2;
+        right.push([x + stepX * (0.45 + rnd() * 0.15), base - ph * h * (0.72 + rnd() * 0.1)]);
+        right.push([x + stepX * (0.85 + rnd() * 0.15), base - ph * h]);
+        x += stepX;
+      }
+      right.push(lerp(right[right.length - 1], R, 0.5 + (rnd() - 0.5) * 0.2), R);
+      return { left: slope(L, apex, -jag, rnd), right, apex, solidOk: true };
+    }
+    case 'twin': {
+      // Two summits of nearly equal height either side of a saddle.
+      const west = at(-0.18 + (rnd() - 0.5) * 0.06, 0.9 + rnd() * 0.1);
+      const saddle = at(0.02 + (rnd() - 0.5) * 0.06, 0.62 + rnd() * 0.1);
+      const apex = at(0.18 + (rnd() - 0.5) * 0.06, 0.9 + rnd() * 0.1);
+      const left = [...slope(L, west, -jag, rnd), saddle, apex];
+      return { left, right: slope(R, apex, jag, rnd).reverse(), apex, solidOk: true };
+    }
+    case 'crag': {
+      // A long western slope up to a summit that breaks off eastwards in a cliff.
+      const apex = at(0.12 + rnd() * 0.08, 1);
+      // The cliff steps down in broken ledges rather than one sheer drop.
+      const a = apex[0] - cx;
+      const right: Point[] = [
+        apex,
+        [cx + a + pw * (0.04 + rnd() * 0.03), base - ph * (0.74 + rnd() * 0.08)],
+        [cx + a + pw * (0.1 + rnd() * 0.04), base - ph * (0.62 + rnd() * 0.06)],
+        [cx + a + pw * (0.13 + rnd() * 0.04), base - ph * (0.4 + rnd() * 0.08)],
+        [cx + pw * (0.38 + rnd() * 0.04), base - ph * (0.14 + rnd() * 0.06)],
+        R,
+      ];
+      return { left: slope(L, apex, -jag * 1.4, rnd), right, apex, solidOk: true };
+    }
+    case 'dome': {
+      // A rounded, weathered summit: no ink-black face, only hatching.
+      const top = 0.66 + rnd() * 0.12;
+      const peakAt = 0.45 + rnd() * 0.1;
+      const arc: Point[] = [];
+      for (let k = 0; k <= 10; k++) {
+        const t = k / 10;
+        const u = t < peakAt ? (t / peakAt) * 0.5 : 0.5 + ((t - peakAt) / (1 - peakAt)) * 0.5;
+        arc.push([L[0] + (R[0] - L[0]) * t, base - ph * top * Math.pow(Math.sin(Math.PI * u), 0.85)]);
+      }
+      arc[0] = L;
+      arc[10] = R;
+      const mid = Math.round(peakAt * 10);
+      return { left: arc.slice(0, mid + 1), right: arc.slice(mid), apex: arc[mid], solidOk: false };
+    }
+    default: {
+      const apex: Point = [cx + skew, base - ph];
+      return { left: slope(L, apex, -jag, rnd), right: slope(R, apex, jag, rnd).reverse(), apex, solidOk: true };
+    }
+  }
+}
+
+/** Numbers each peak's clip path; reset per map. */
+let peakClipCount = 0;
+
+/** Stroke width for one pen stroke: the pressure of a real nib is never quite the same twice. */
+const pressure = (base: number, rnd: () => number) => n(base * (0.85 + rnd() * 0.3));
+
+/**
+ * A peak in the manner of Tolkien's Middle-earth and Wilderland maps: a pen outline over
+ * parchment, the east face inked solid (large peaks) or hatched, short strokes on the lit west
+ * face, and a skirt stroke or two at the foot. Shading is clipped to the outline, so no stroke
+ * strays outside the mountain. The two slopes are separate pen strokes meeting at the summit.
  */
 function drawPeak(
+  ctx: RenderContext,
   group: SVGGElement,
   cx: number,
   base: number,
@@ -182,71 +284,86 @@ function drawPeak(
   ph: number,
   skew: number,
   rnd: () => number,
-  noise: Noise,
   strokeWidth: number,
 ): void {
-  const L: Point = [cx - pw / 2, base];
-  const A: Point = [cx + skew, base - ph];
-  const R: Point = [cx + pw / 2, base];
-  const left = slope(L, A, -ph * (0.05 + rnd() * 0.06), rnd);
-  const right = slope(R, A, ph * (0.05 + rnd() * 0.06), rnd).reverse();
+  const shape = pickShape(rnd);
+  const prof = profile(shape, cx, base, pw, ph, skew, rnd);
+  const hand = { jitter: Math.max(0.3, ph * 0.006), wobble: Math.max(0.4, ph * 0.01), bow: 0.01, step: 3 };
+  const left = handPoints(prof.left, rnd, hand);
+  const right = handPoints(prof.right, rnd, hand);
+  const apex = left[left.length - 1];
+  const L = left[0];
+  const R = right[right.length - 1];
   const outline = [...left, ...right.slice(1)];
-  const amp = Math.max(0.6, ph * 0.025);
-  const inked = penLine(outline, noise, amp, 3);
 
-  el('path', { d: polyline(inked, true), fill: PALETTE.parchment }, group);
+  // Parchment behind the outline, so peaks in front hide those behind; the same shape clips shading.
+  const d = polyline(outline, true);
+  el('path', { d, fill: PALETTE.parchment }, group);
+  const clipId = ctx.id(`peak-${peakClipCount++}`);
+  el('path', { d }, el('clipPath', { id: clipId }, ctx.defs));
+  const shading = el('g', { 'clip-path': `url(#${clipId})` }, group);
 
   // East face: a solid wedge between the right slope and an inner line falling from the summit.
-  const innerFoot: Point = [cx + skew * 0.3 + pw * (0.2 + rnd() * 0.08), base];
-  const solid = ph >= SOLID_FACE_HEIGHT;
+  const innerFoot: Point = [apex[0] + (R[0] - apex[0]) * (0.1 + rnd() * 0.3), base];
+  const solid = prof.solidOk && ph >= SOLID_FACE_HEIGHT;
   if (solid) {
-    const inner = penLine([A, lerp(A, innerFoot, 0.5), innerFoot], noise, amp * 1.4, 3);
-    const face = [...penLine(right, noise, amp, 3), ...inner.reverse()];
-    el('path', { d: polyline(face, true), fill: PALETTE.ink, 'fill-opacity': 0.92 }, group);
+    const inner = handPoints([apex, lerp(apex, innerFoot, 0.4 + rnd() * 0.2), innerFoot], rnd, { ...hand, bow: 0.03 });
+    el('path', { d: polyline([...right, ...inner.reverse()], true), fill: PALETTE.ink, 'fill-opacity': 0.9 }, shading);
   }
 
-  let hatch = '';
-  // Most peaks: hatch the east face instead of inking it solid.
+  const strokes: { d: string; w: number; clipped: boolean }[] = [];
+  const line = (pts: Point[], w: number, clipped = true) =>
+    strokes.push({ d: handStroke(pts, rnd, { jitter: 0.3, wobble: 0.35, bow: 0.05, step: 3 }), w, clipped });
+  const rightLength = length(right);
+  const leftLength = length(left);
+
   if (!solid) {
-    const count = 4 + Math.round(ph / 7);
+    // Shade the east face: either strokes running across it towards the face line (Wilderland),
+    // or strokes running down the slope (the Middle-earth map's mountain chains).
+    const down = rnd() < 0.45;
+    const count = 3 + Math.round(ph / 9) + Math.floor(rnd() * 2);
     for (let k = 0; k < count; k++) {
-      const p = lerp(A, R, 0.18 + (0.7 * (k + 0.5)) / count);
-      const q = lerp(A, innerFoot, 0.18 + (0.7 * (k + 0.5)) / count);
-      hatch += polyline(penLine([p, [q[0] + 1, q[1]]], noise, 0.4, 3));
+      const t = 0.1 + (0.78 * (k + 0.25 + rnd() * 0.5)) / count;
+      const p = pointAlong(right, rightLength * t).p;
+      if (down) {
+        const drop = ph * (0.25 + rnd() * 0.3) * (1 - t * 0.6);
+        line([p, [p[0] - drop * (0.2 + rnd() * 0.15), p[1] + drop]], strokeWidth * 0.55);
+      } else {
+        const q = lerp(apex, innerFoot, t + (rnd() - 0.5) * 0.06);
+        line([p, lerp(p, q, 0.6 + rnd() * 0.4)], strokeWidth * 0.55);
+      }
     }
   }
-  // West face: short, near-horizontal strokes reaching in from the left slope.
-  const strokes = 2 + Math.round(ph / 16);
-  for (let k = 0; k < strokes; k++) {
-    const p = lerp(L, A, 0.25 + (0.6 * (k + 0.5)) / strokes);
-    const reach = pw * (0.12 + rnd() * 0.1);
-    hatch += polyline(penLine([[p[0] + 1.5, p[1] + 1], [p[0] + 1.5 + reach, p[1] + 1 + reach * 0.22]], noise, 0.4, 3));
+  // West face: a few short strokes reaching in from the left slope.
+  const west = 1 + Math.round(ph / 18) + Math.floor(rnd() * 2);
+  for (let k = 0; k < west; k++) {
+    const p = pointAlong(left, leftLength * (0.2 + (0.6 * (k + 0.25 + rnd() * 0.5)) / west)).p;
+    const reach = pw * (0.08 + rnd() * 0.12);
+    line([p, [p[0] + reach, p[1] + reach * (0.15 + rnd() * 0.25)]], strokeWidth * 0.5);
   }
-  // Skirts: one or two strokes trailing out from the foot.
-  hatch += polyline(penLine([L, [L[0] - pw * (0.15 + rnd() * 0.2), L[1] - ph * 0.04]], noise, 0.6, 3));
-  if (rnd() < 0.6) hatch += polyline(penLine([R, [R[0] + pw * (0.12 + rnd() * 0.18), R[1] - ph * 0.03]], noise, 0.6, 3));
+  // Skirts: a stroke or two trailing out along the ground from the foot.
+  if (rnd() < 0.7) line([L, [L[0] - pw * (0.08 + rnd() * 0.2), L[1] - ph * 0.02 * rnd()]], strokeWidth * 0.55, false);
+  if (rnd() < 0.5) line([R, [R[0] + pw * (0.06 + rnd() * 0.18), R[1] - ph * 0.02 * rnd()]], strokeWidth * 0.55, false);
 
-  el('path', {
-    d: hatch,
-    fill: 'none',
-    stroke: PALETTE.ink,
-    'stroke-width': n(strokeWidth * 0.6),
-    'stroke-linecap': 'round',
-  }, group);
-  el('path', {
-    d: polyline(inked),
-    fill: 'none',
-    stroke: PALETTE.ink,
-    'stroke-width': n(strokeWidth),
-    'stroke-linecap': 'round',
-    'stroke-linejoin': 'round',
-  }, group);
+  // The outline: two pen strokes that meet at the summit.
+  strokes.push({ d: smoothPath(left), w: strokeWidth, clipped: false }, { d: smoothPath(right), w: strokeWidth, clipped: false });
+
+  for (const s of strokes) {
+    el('path', {
+      d: s.d,
+      fill: 'none',
+      stroke: PALETTE.ink,
+      'stroke-width': pressure(s.w, rnd),
+      'stroke-linecap': 'round',
+      'stroke-linejoin': 'round',
+    }, s.clipped ? shading : group);
+  }
 }
 
 /** Layer 9: hills and mountains, drawn back to front so nearer peaks overlap those behind. */
 export function drawRelief(ctx: RenderContext, layer: SVGGElement, glyphs: ReliefGlyph[]): void {
-  const noise = ctx.random.noise;
   const sorted = [...glyphs].sort((a, b) => a.y - b.y || a.x - b.x);
+  peakClipCount = 0;
   let hillStrokes = '';
 
   for (const g of sorted) {
@@ -256,16 +373,21 @@ export function drawRelief(ctx: RenderContext, layer: SVGGElement, glyphs: Relie
       const w = g.size;
       const h = g.size * 0.42;
       const base = g.y + h * 0.4;
+      // Lopsided: the crest sits off-centre and the two ends rarely land level.
+      const crest = 0.35 + rnd() * 0.3;
       const arc: Point[] = [];
       for (let k = 0; k <= 8; k++) {
         const t = k / 8;
-        arc.push([g.x - w / 2 + w * t, base - Math.sin(Math.PI * t) * h * (1 + (rnd() - 0.5) * 0.15)]);
+        const u = t < crest ? (t / crest) * 0.5 : 0.5 + ((t - crest) / (1 - crest)) * 0.5;
+        arc.push([g.x - w / 2 + w * t, base - Math.sin(Math.PI * u) * h * (0.85 + rnd() * 0.25)]);
       }
-      hillStrokes += polyline(penLine(arc, noise, 0.6, 3));
-      for (let k = 0; k < 2; k++) {
-        const hx = g.x + w * (0.1 + k * 0.17);
-        const hy = base - h * (0.55 - k * 0.2);
-        hillStrokes += polyline(penLine([[hx, hy], [hx + w * 0.12, hy + h * 0.35]], noise, 0.3, 3));
+      hillStrokes += handStroke(arc, rnd, { jitter: 0.4, wobble: 0.6, overshoot: 1.5, step: 3 });
+      const shading = 1 + Math.floor(rnd() * 3);
+      for (let k = 0; k < shading; k++) {
+        const hx = g.x + w * (0.05 + k * 0.15 + rnd() * 0.08);
+        const hy = base - h * (0.6 - k * 0.18) + (rnd() - 0.5) * 2;
+        const reach = 0.08 + rnd() * 0.08;
+        hillStrokes += handStroke([[hx, hy], [hx + w * reach, hy + h * (0.25 + rnd() * 0.2)]], rnd, { jitter: 0.4, wobble: 0.3, step: 3 });
       }
       continue;
     }
@@ -277,9 +399,17 @@ export function drawRelief(ctx: RenderContext, layer: SVGGElement, glyphs: Relie
     const stroke = 0.9 + h * 0.018;
     const side = rnd() < 0.5 ? -1 : 1;
     // Lesser peaks behind the main one, so a single glyph already reads as a small massif.
-    if (sub >= 1) drawPeak(group, g.x + side * h * 0.45, base - h * 0.05, h * 0.85, h * 0.6, h * 0.06, rnd, noise, stroke * 0.85);
-    if (sub >= 2) drawPeak(group, g.x - side * h * 0.48, base - h * 0.03, h * 0.75, h * 0.48, -h * 0.05, rnd, noise, stroke * 0.8);
-    drawPeak(group, g.x, base, h * 0.95, h, (rnd() - 0.5) * h * 0.22, rnd, noise, stroke);
+    // No two mountains share proportions: width, height and lean vary per glyph.
+    const vary = (lo: number, hi: number) => lo + rnd() * (hi - lo);
+    if (sub >= 1) {
+      drawPeak(ctx, group, g.x + side * h * vary(0.38, 0.55), base - h * vary(0.02, 0.08), h * vary(0.75, 0.95),
+        h * vary(0.5, 0.7), h * vary(-0.06, 0.12), rnd, stroke * 0.85);
+    }
+    if (sub >= 2) {
+      drawPeak(ctx, group, g.x - side * h * vary(0.4, 0.56), base - h * vary(0.0, 0.06), h * vary(0.65, 0.85),
+        h * vary(0.4, 0.56), h * vary(-0.1, 0.04), rnd, stroke * 0.8);
+    }
+    drawPeak(ctx, group, g.x, base, h * vary(0.85, 1.08), h * vary(0.92, 1.06), (rnd() - 0.5) * h * 0.26, rnd, stroke);
   }
 
   if (hillStrokes) {
