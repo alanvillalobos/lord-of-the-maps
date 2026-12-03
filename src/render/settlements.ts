@@ -33,6 +33,9 @@ const HOME_RADIUS = 17 * MARK_SCALE;
 /** Pictures (towers, spires, pennants) rise higher above their centre than they reach below. */
 export const hasPicture = (rank: Place['rank']) => rank === 'city' || rank === 'town' || rank === 'village' || rank === 'hamlet';
 
+/** Suburbs and neighbourhoods get no mark: their names are written across the district itself. */
+export const isDistrict = (m: SettlementMark) => !m.home && !hasPicture(m.place.rank);
+
 export const markBox = (m: SettlementMark): Box => {
   const tall = hasPicture(m.place.rank) || m.home;
   return {
@@ -65,7 +68,7 @@ export function placeSettlements(ctx: RenderContext): SettlementMark[] {
       Object.assign(mark, { x: hx, y: hy, radius: HOME_RADIUS, home: true });
     }
     marks.push(mark);
-    ctx.blocked.addBox(markBox(mark));
+    if (!isDistrict(mark)) ctx.blocked.addBox(markBox(mark));
   }
   return marks;
 }
@@ -306,15 +309,11 @@ export function drawHome(layer: SVGGElement, x: number, y: number, rnd: () => nu
 }
 
 const PICTURES = { castle, walledTown, marketTown, keep, cottages, chapel, watchtower, cottage } as const;
-export type SettlementIcon = keyof typeof PICTURES | 'dot';
+export type SettlementIcon = keyof typeof PICTURES;
 
 export function drawSettlementIcon(
   layer: SVGGElement, icon: SettlementIcon, x: number, y: number, radius: number, rnd: () => number,
 ): void {
-  if (icon === 'dot') {
-    el('circle', { cx: n(x), cy: n(y), r: n(radius), fill: PALETTE.inkSoft }, layer);
-    return;
-  }
   PICTURES[icon]({ layer, rnd, w: Math.max(1.1, radius * 0.07) }, x, y, radius);
 }
 
@@ -334,21 +333,19 @@ function pictureFor(m: SettlementMark, rnd: () => number, leadingCity: boolean):
       return roll > 0.65 ? 'walledTown' : roll > 0.35 ? 'marketTown' : 'keep';
     case 'village':
       return roll > 0.6 ? 'chapel' : roll > 0.3 ? 'cottages' : 'watchtower';
-    case 'hamlet':
-      return 'cottage';
     default:
-      return 'dot';
+      return 'cottage';
   }
 }
 
-/** Layer 11: pictures of castles, towns and villages, dots for districts, and the home mark. */
+/** Layer 11: pictures of castles, towns and villages, and the home mark. Districts are only named. */
 export function drawSettlements(ctx: RenderContext, layer: SVGGElement, marks: SettlementMark[]): void {
   const leading = marks.filter((m) => m.place.rank === 'city').sort((a, b) => b.place.population - a.place.population)[0];
   // Back to front so lower pictures overlap those above them, smaller places beneath larger.
   const order = [...marks].sort((a, b) => a.y - b.y || a.radius - b.radius);
   for (const m of order) {
     const rnd = mulberry32(hashString(`${m.place.rank}:${m.place.name}`));
-    if (m.home) continue;
+    if (m.home || isDistrict(m)) continue;
     drawSettlementIcon(layer, pictureFor(m, rnd, m === leading), m.x, m.y, m.radius, rnd);
   }
   if (ctx.data.request.pinpoint) {

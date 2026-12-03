@@ -7,7 +7,7 @@ import type { MapProjection, Point } from '../projection';
 import type { RenderContext } from './context';
 import { type Box, boxesOverlap, el, length, n, pointAlong, polyline, resample } from './dom';
 import { MIN_EDGE_PEAK, type ReliefGlyph, glyphBox } from './relief';
-import { type SettlementMark, hasPicture, markBox } from './settlements';
+import { type SettlementMark, hasPicture, isDistrict, markBox } from './settlements';
 
 /** Water smaller than this (square px) is too small to carry a name at map scale. */
 const MIN_NAMED_WATER_AREA = 1500;
@@ -169,7 +169,10 @@ function buildCandidates(
       population: m.place.population,
       weight: 0,
       style,
-      anchor: { type: 'point', x: m.x, y: m.y, gap: m.radius + 4, box: markBox(m) },
+      // A district's name is centred on it; anything else is set beside its picture.
+      anchor: isDistrict(m)
+        ? { type: 'area', x: m.x, y: m.y }
+        : { type: 'point', x: m.x, y: m.y, gap: m.radius + 4, box: markBox(m) },
       pictured: hasPicture(m.place.rank),
     });
   }
@@ -547,7 +550,7 @@ export function placeLabels(
 ): PlacedLabel[] {
   const placed: PlacedLabel[] = [];
   const placedBoxes: Box[] = [...reserved];
-  const markBoxes = [...marks.map(markBox), ...[...peakGlyphs.values()].map((g) => glyphBox(g.kind, g.x, g.y, g.size))];
+  const markBoxes = [...marks.filter((m) => !isDistrict(m)).map(markBox), ...[...peakGlyphs.values()].map((g) => glyphBox(g.kind, g.x, g.y, g.size))];
   const usedText = new Set<string>();
   const frame = labelFrame(ctx.proj);
   const maxLabels = MAX_LABELS[ctx.detail.labels];

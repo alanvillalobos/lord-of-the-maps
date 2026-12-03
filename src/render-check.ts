@@ -161,7 +161,7 @@ function trees(): void {
 }
 
 function settlements(): void {
-  const icons: Record<Exclude<SettlementIcon, 'dot'>, [string, number]> = {
+  const icons: Record<SettlementIcon, [string, number]> = {
     castle: ['Castle', MARK_RADIUS.city],
     walledTown: ['Walled town', MARK_RADIUS.town],
     marketTown: ['Market town', MARK_RADIUS.town],
@@ -174,10 +174,6 @@ function settlements(): void {
   for (const icon of Object.keys(icons) as (keyof typeof icons)[]) {
     const [name, radius] = icons[icon];
     drawSettlementIcon(card('settlement-specimens', name).layer, icon, 90, 49, radius, rng(`place:${icon}`));
-  }
-  for (const rank of ['suburb', 'neighbourhood'] as const) {
-    const name = rank[0].toUpperCase() + rank.slice(1);
-    drawSettlementIcon(card('settlement-specimens', name).layer, 'dot', 90, 43, MARK_RADIUS[rank], rng(rank));
   }
   drawHome(card('settlement-specimens', 'Home').layer, 90, 46, rng('home'));
 }
