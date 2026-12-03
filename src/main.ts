@@ -2,7 +2,7 @@ import './styles.css';
 import { DAY_MS, cacheGet, cacheSet, removeStaleBundles } from './cache';
 import { DETAIL_KEYS, DETAIL_LABELS, LEVEL_NAMES, toLevel } from './detail';
 import { download, exportBaseName, renderPng, serializeSvg } from './export';
-import { buttonFill, durationEstimate } from './fill';
+import { buttonFill, workEstimate } from './fill';
 import { geocodeAddress } from './geocode';
 import { computeBounds, mapCacheKey, parseDetail, parseInput, readForm, writeForm } from './input';
 import { type Coordinates, FONT_FAMILY, MapError, type MapData, type MapRequest, type PlaceName, formatCoordinates } from './model';
@@ -28,8 +28,10 @@ const exportFills = { svg: buttonFill(svgButton), png: buttonFill(pngButton) };
 /** Shares of the Create button's fill: finding the place, then gathering tiles, then inking. */
 const GEOCODE_END = 0.1;
 const TILES_END = 0.8;
-const inkTime = durationEstimate(1500);
-const exportTime = { svg: durationEstimate(400), png: durationEstimate(5000) };
+/** Inking and SVG export scale with the map's features; PNG rendering with the SVG's length. */
+const inkTime = workEstimate(10000);
+const svgTime = workEstimate(1000);
+const pngTime = workEstimate(20000);
 
 let busy = false;
 let redrawPending = false;
@@ -165,12 +167,13 @@ async function draw(data: MapData): Promise<void> {
   setProgress('Inking the map…');
   await fontsReady;
   // Inking blocks the page, so the fill is set running towards the end before it starts.
-  createFill.to(0.97, inkTime.ms);
+  const size = data.features.features.length;
+  createFill.to(0.97, inkTime.fillMs(size));
   const started = performance.now();
   await nextFrame();
   const values = readForm(form);
   const { svg, stats } = renderMap(data, measure, parseDetail(values), { winter: values.winter, signposts: values.signposts });
-  inkTime.record(performance.now() - started);
+  inkTime.record(performance.now() - started, size);
   preview.replaceChildren(svg);
   preview.classList.add('has-map');
   // Fit the preview to the map's aspect ratio, as large as the window allows.
@@ -305,9 +308,10 @@ async function runExport(kind: 'svg' | 'png'): Promise<void> {
   const fill = exportFills[kind];
   setBusy(true);
   errorBox.hidden = true;
-  // Serializing and rendering block the page, so the fill is set running before they start.
+  // Serializing and rendering block the page, so the fill is set running before each starts.
+  const size = data.features.features.length;
   fill.start();
-  fill.to(0.97, exportTime[kind].ms);
+  fill.to(kind === 'svg' ? 0.97 : 0.05, kind === 'svg' ? svgTime.fillMs(size) : 500);
   const started = performance.now();
   try {
     setProgress(kind === 'svg' ? 'Preparing SVG…' : 'Engraving a high-resolution PNG… this can take a few seconds.');
@@ -316,10 +320,14 @@ async function runExport(kind: 'svg' | 'png'): Promise<void> {
     const base = exportBaseName(data.request);
     if (kind === 'svg') {
       download(new Blob([text], { type: 'image/svg+xml' }), `${base}.svg`);
+      svgTime.record(performance.now() - started, size);
     } else {
+      fill.to(0.97, pngTime.fillMs(text.length));
+      await nextFrame();
+      const renderStarted = performance.now();
       download(await renderPng(text, svg.height.baseVal.value > svg.width.baseVal.value), `${base}.png`);
+      pngTime.record(performance.now() - renderStarted, text.length);
     }
-    exportTime[kind].record(performance.now() - started);
     fill.finish();
     setProgress(`Saved ${base}.${kind}`);
   } catch (error) {

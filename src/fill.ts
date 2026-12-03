@@ -52,15 +52,20 @@ export function buttonFill(button: HTMLButtonElement): ButtonFill {
   };
 }
 
-/** How long a kind of synchronous work took last time, as the estimate for the next run. */
-export function durationEstimate(initialMs: number) {
-  let estimate = initialMs;
+/**
+ * How long a kind of synchronous work will take, from its size in some unit (features, characters)
+ * and the time per unit the last run took; a cautious first guess until there is a last run.
+ * `fillMs` stretches the estimate to twice its length for the fill, so an ease-out fill is about
+ * 85% full when the estimate runs out and keeps creeping, rather than sitting full while work goes on.
+ */
+export function workEstimate(firstGuessMs: number) {
+  let msPerUnit: number | null = null;
   return {
-    get ms() {
-      return estimate;
+    fillMs(units: number): number {
+      return 2 * (msPerUnit === null ? firstGuessMs : msPerUnit * units);
     },
-    record(ms: number) {
-      estimate = ms;
+    record(ms: number, units: number): void {
+      msPerUnit = ms / Math.max(1, units);
     },
   };
 }
