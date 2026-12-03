@@ -268,6 +268,39 @@ button:disabled {
   cursor: not-allowed;
 }
 
+/* Progress fill (src/fill.ts): a layer behind the label, scaled from the left. */
+button {
+  --fill-colour: #d8c48e;
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+}
+
+button.primary {
+  --fill-colour: #6a5341;
+}
+
+button::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: var(--fill-colour);
+  transform: scaleX(var(--fill, 0));
+  transform-origin: left;
+  transition: transform var(--fill-ms, 0ms) var(--fill-ease, linear);
+  opacity: 0;
+}
+
+button.filling::before {
+  opacity: 1;
+}
+
+button.filling:disabled {
+  opacity: 1;
+  cursor: progress;
+}
+
 .progress {
   min-height: 1.4em;
   margin: 16px 0 0;

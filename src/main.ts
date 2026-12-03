@@ -2,6 +2,7 @@ import './styles.css';
 import { DAY_MS, cacheGet, cacheSet, removeStaleBundles } from './cache';
 import { DETAIL_KEYS, DETAIL_LABELS, LEVEL_NAMES, toLevel } from './detail';
 import { download, exportBaseName, renderPng, serializeSvg } from './export';
+import { buttonFill, durationEstimate } from './fill';
 import { geocodeAddress } from './geocode';
 import { computeBounds, mapCacheKey, parseDetail, parseInput, readForm, writeForm } from './input';
 import { type Coordinates, FONT_FAMILY, MapError, type MapData, type MapRequest, type PlaceName, formatCoordinates } from './model';
@@ -21,6 +22,14 @@ const overallSlider = $<HTMLInputElement>('detail-all');
 const overallValue = $<HTMLOutputElement>('detail-all-value');
 const layerSliders = $<HTMLDivElement>('detail-layers');
 const homeBox = $<HTMLInputElement>('home');
+const createFill = buttonFill(createButton);
+const exportFills = { svg: buttonFill(svgButton), png: buttonFill(pngButton) };
+
+/** Shares of the Create button's fill: finding the place, then gathering tiles, then inking. */
+const GEOCODE_END = 0.1;
+const TILES_END = 0.8;
+const inkTime = durationEstimate(1500);
+const exportTime = { svg: durationEstimate(400), png: durationEstimate(5000) };
 
 let busy = false;
 let redrawPending = false;
@@ -155,9 +164,13 @@ const nextFrame = () => new Promise<void>((resolve) => requestAnimationFrame(() 
 async function draw(data: MapData): Promise<void> {
   setProgress('Inking the map…');
   await fontsReady;
+  // Inking blocks the page, so the fill is set running towards the end before it starts.
+  createFill.to(0.97, inkTime.ms);
+  const started = performance.now();
   await nextFrame();
   const values = readForm(form);
   const { svg, stats } = renderMap(data, measure, parseDetail(values), { winter: values.winter, signposts: values.signposts });
+  inkTime.record(performance.now() - started);
   preview.replaceChildren(svg);
   preview.classList.add('has-map');
   // Fit the preview to the map's aspect ratio, as large as the window allows.
@@ -182,13 +195,15 @@ async function loadMapData(request: MapRequest): Promise<MapData> {
   const cached = await cacheGet<MapData>(key);
   if (cached) {
     setProgress('Unrolling the cached chart…');
+    createFill.to(TILES_END, 150);
     return { ...cached, request };
   }
 
   setProgress('Gathering rivers, roads and settlements…');
-  const { features, zoom } = await fetchMapFeatures(bounds, centre, shape, (done, total, source) =>
-    setProgress(`Gathering rivers, roads and settlements from ${source}… (${done} of ${total} tiles)`),
-  );
+  const { features, zoom } = await fetchMapFeatures(bounds, centre, shape, (done, total, source) => {
+    setProgress(`Gathering rivers, roads and settlements from ${source}… (${done} of ${total} tiles)`);
+    createFill.to(GEOCODE_END + ((TILES_END - GEOCODE_END) * done) / total, 200, true);
+  });
   const data: MapData = { request, bounds, features, tileZoom: zoom };
   await cacheSet(key, data, 7 * DAY_MS);
   return data;
@@ -200,6 +215,7 @@ async function generate(): Promise<void> {
   const values = readForm(form);
 
   setBusy(true);
+  createFill.start();
   try {
     const input = parseInput(values);
     let centre: Coordinates;
@@ -208,6 +224,7 @@ async function generate(): Promise<void> {
     let place: PlaceName = { kind: 'coordinates' };
     if (input.kind === 'address') {
       setProgress('Seeking the place…');
+      createFill.to(GEOCODE_END, 1500);
       ({ centre, displayName, exactAddress, place } = await geocodeAddress(input.address));
     } else {
       centre = input.centre;
@@ -220,7 +237,9 @@ async function generate(): Promise<void> {
 
     const data = await loadMapData({ centre, shape: input.shape, displayName, place, pinpoint });
     await draw(data);
+    createFill.finish();
   } catch (error) {
+    createFill.cancel();
     showError(error);
   } finally {
     setBusy(false);
@@ -237,9 +256,12 @@ async function redraw(): Promise<void> {
   }
   errorBox.hidden = true;
   setBusy(true);
+  createFill.start();
   try {
     await draw(current.data);
+    createFill.finish();
   } catch (error) {
+    createFill.cancel();
     showError(error);
   } finally {
     setBusy(false);
@@ -280,8 +302,13 @@ form.addEventListener('change', syncUrl);
 async function runExport(kind: 'svg' | 'png'): Promise<void> {
   if (!current || busy) return;
   const { svg, data } = current;
+  const fill = exportFills[kind];
   setBusy(true);
   errorBox.hidden = true;
+  // Serializing and rendering block the page, so the fill is set running before they start.
+  fill.start();
+  fill.to(0.97, exportTime[kind].ms);
+  const started = performance.now();
   try {
     setProgress(kind === 'svg' ? 'Preparing SVG…' : 'Engraving a high-resolution PNG… this can take a few seconds.');
     await nextFrame();
@@ -292,8 +319,11 @@ async function runExport(kind: 'svg' | 'png'): Promise<void> {
     } else {
       download(await renderPng(text, svg.height.baseVal.value > svg.width.baseVal.value), `${base}.png`);
     }
+    exportTime[kind].record(performance.now() - started);
+    fill.finish();
     setProgress(`Saved ${base}.${kind}`);
   } catch (error) {
+    fill.cancel();
     showError(error instanceof MapError ? error : new MapError('export-failed', undefined, { cause: error }));
   } finally {
     setBusy(false);
