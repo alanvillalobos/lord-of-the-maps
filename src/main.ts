@@ -19,10 +19,52 @@ const pngButton = $<HTMLButtonElement>('download-png');
 const overallSlider = $<HTMLInputElement>('detail-all');
 const overallValue = $<HTMLOutputElement>('detail-all-value');
 const layerSliders = $<HTMLDivElement>('detail-layers');
+const homeBox = $<HTMLInputElement>('home');
+const homeNote = $<HTMLParagraphElement>('home-note');
 
 let busy = false;
 let redrawPending = false;
 let current: { svg: SVGSVGElement; data: MapData } | null = null;
+
+// ---------------------------------------------------------------------------------------------
+// Home mark: on for an exact street address, off for a town, postcode or coordinates. The
+// checkbox follows that rule until the user ticks or clears it; a new location restores the rule.
+
+/** The user's own choice, or null to follow the rule. */
+let homeOverride: boolean | null = null;
+
+function syncHomeNote(): void {
+  const { mode } = readForm(form);
+  homeNote.textContent = homeOverride !== null
+    ? 'Set by you. Changing the location goes back to automatic.'
+    : mode === 'coordinates'
+      ? 'Automatic: off for coordinates.'
+      : homeBox.indeterminate
+        ? 'Automatic: decided when the map is drawn. On for an exact street address, off for a town or postcode.'
+        : 'Automatic: on for an exact street address, off for a town or postcode.';
+}
+
+/**
+ * A new location: the rule applies again. Coordinates are off straight away; an address is
+ * undecided (shown as a dash) until it is looked up.
+ */
+function resetHome(): void {
+  homeOverride = null;
+  const coordinates = readForm(form).mode === 'coordinates';
+  homeBox.indeterminate = !coordinates;
+  if (coordinates) homeBox.checked = false;
+  syncHomeNote();
+}
+
+homeBox.addEventListener('change', () => {
+  homeOverride = homeBox.checked;
+  syncHomeNote();
+  // Redraw the current map with or without its home; the data doesn't change.
+  if (current) {
+    current.data = { ...current.data, request: { ...current.data.request, pinpoint: homeBox.checked } };
+    scheduleRedraw();
+  }
+});
 
 // ---------------------------------------------------------------------------------------------
 // Fonts: bundled with the app and loaded before any text is measured.
@@ -178,15 +220,18 @@ async function generate(): Promise<void> {
     const input = parseInput(values);
     let centre: Coordinates;
     let displayName: string;
-    let pinpoint: boolean;
+    let exactAddress = false;
     if (input.kind === 'address') {
       setProgress('Seeking the place…');
-      ({ centre, displayName, pinpoint } = await geocodeAddress(input.address));
+      ({ centre, displayName, exactAddress } = await geocodeAddress(input.address));
     } else {
       centre = input.centre;
       displayName = formatCoordinates(centre);
-      pinpoint = true;
     }
+    const pinpoint = homeOverride ?? exactAddress;
+    homeBox.checked = pinpoint;
+    homeBox.indeterminate = false;
+    syncHomeNote();
     computeBounds(centre, input.shape); // validate before any network traffic
 
     const data = await loadMapData(centre, input.shape, displayName, pinpoint);
@@ -232,6 +277,10 @@ form.addEventListener('change', (event) => {
   const name = (event.target as HTMLInputElement).name;
   if (name === 'mode' || name === 'shape') syncVisibility();
 });
+form.addEventListener('input', (event) => {
+  const name = (event.target as HTMLInputElement).name;
+  if (name === 'mode' || name === 'address' || name === 'lat' || name === 'lon') resetHome();
+});
 
 // ---------------------------------------------------------------------------------------------
 // Export
@@ -270,5 +319,6 @@ void (async () => {
   writeForm(form, withDefaults(await loadFormValues()));
   syncVisibility();
   syncDetailLabels();
+  resetHome();
   void removeLegacyBundles();
 })();

@@ -92,6 +92,13 @@ label {
   gap: 4px;
 }
 
+.check label {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+  cursor: pointer;
+}
+
 .field-note {
   grid-column: 1 / -1;
   margin: 0;
