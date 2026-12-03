@@ -786,7 +786,7 @@ function roadLines(ctx: RenderContext): Point[][] {
  * Layer 9: trees. Every tree stands on land the map data marks for it:
  * - forests, packed with pines towards the mountains and in patches, willows by lowland water,
  *   and oaks with patches of maple elsewhere;
- * - meadow and heath, with a scattering of lone birches and oaks (willows by water, pines on
+ * - meadow and heath, with a scattering of lone birches and oaks (sometimes willows by water, pines on
  *   the slopes);
  * - roadsides, where a road runs beside meadow, heath, scrub or orchard: stretches of poplars.
  * In winter all but the pines are bare.
@@ -814,7 +814,8 @@ export function drawTrees(
 
   // Willows line the water: a band either side of every river, canal, stream, lake and marsh.
   const riverside = new Mask(width, height);
-  const bank = Math.max(28, spacing * 2.5) * 2;
+  // About one tree's width either side of the water: only the trees right on the bank.
+  const bank = Math.max(14, spacing * 1.2) * 2;
   const { river, canal, stream } = ctx.osm.waterways;
   const wet = [...ctx.osm.waterAreas, ...ctx.osm.openLand.wetland];
   riverside.paint([
@@ -838,10 +839,10 @@ export function drawTrees(
       // Conifers come in patches, broadleaves elsewhere, and they take over towards the mountains:
       // nearness to relief tips the noise towards conifers, so slopes are mostly pine but the
       // patches keep their ragged edges, and lowland pine patches remain. By lowland water,
-      // willows, with the odd other tree among them.
+      // about half the trees are willows.
       const high = upland(relief, x, y);
       let kind: TreeKind = noise(x * 0.004, y * 0.004) + 1.3 * high > 0.35 ? 'pine' : 'oak';
-      if (high < 0.3 && riverside.at(x, y) && rnd() < 0.8) kind = 'willow';
+      if (high < 0.3 && riverside.at(x, y) && rnd() < 0.55) kind = 'willow';
       else if (kind === 'oak' && noise(x * 0.006 + 311, y * 0.006 - 177) > 0.45) kind = 'maple';
       trees.push({ x, y, kind, size, rnd });
     }
@@ -859,7 +860,7 @@ export function drawTrees(
     for (const [x, y] of points) {
       const rnd = seeded(x, y, 0x10e);
       const high = upland(relief, x, y);
-      const kind: TreeKind = high > 0.4 ? 'pine' : riverside.at(x, y) ? 'willow' : rnd() < 0.6 ? 'birch' : 'oak';
+      const kind: TreeKind = high > 0.4 ? 'pine' : riverside.at(x, y) && rnd() < 0.5 ? 'willow' : rnd() < 0.6 ? 'birch' : 'oak';
       trees.push({ x, y, kind, size: size * between(rnd, 0.85, 1.15), rnd });
       spaced.add(x, y, size * 1.5);
     }
