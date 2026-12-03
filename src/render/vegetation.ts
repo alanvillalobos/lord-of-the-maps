@@ -414,9 +414,7 @@ function poissonDisc(
 type Noise = (x: number, y: number) => number;
 
 /**
- * A tree symbol in two parts, as an engraver draws it: `outline` is the foliage, filled with
- * parchment so it hides what stands behind and inked round its edge; `ink` is the trunk and
- * branches, filled solid with ink and drawn over the foliage.
+ * A tree symbol with a parchment-filled foliage outline and solid ink for the trunk and branches.
  */
 type Glyph = { outline: string; ink: string };
 
@@ -484,15 +482,21 @@ function scallops(cx: number, cy: number, rx: number, ry: number, lobes: number,
  * stout trunk that forks into branches reaching up into the foliage.
  */
 function oak(x: number, y: number, r: number, rnd: Rnd): Glyph {
-  const rx = r * between(rnd, 1, 1.15);
-  const ry = r * between(rnd, 0.62, 0.75);
-  const cx = x + (rnd() - 0.5) * r * 0.2;
-  const under = y - r * between(rnd, 0.62, 0.78);
+  // Some oaks are compact, others are the very broad, low ancient trees used as landmarks on
+  // old maps. The asymmetry is deliberate: a perfectly centred cloud reads like clip-art.
+  const ancient = rnd() < 0.3;
+  const rx = r * between(rnd, ancient ? 1.15 : 1, ancient ? 1.32 : 1.16);
+  const ry = r * between(rnd, ancient ? 0.55 : 0.63, ancient ? 0.67 : 0.78);
+  const cx = x + (rnd() - 0.5) * r * 0.28;
+  const under = y - r * between(rnd, 0.58, 0.76);
   const cy = under - ry * 0.55;
-  const outline = scallops(cx, cy, rx, ry, 9 + Math.floor(rnd() * 4), 0.4, rnd);
-  const w = r * 0.24;
-  const tops: Point[] = [[cx - rx * between(rnd, 0.3, 0.45), cy + ry * 0.05], [cx + rx * between(rnd, 0.3, 0.45), cy]];
-  if (rnd() < 0.6) tops.push([cx + (rnd() - 0.5) * rx * 0.2, cy - ry * 0.2]);
+  const outline = scallops(cx, cy, rx, ry, 10 + Math.floor(rnd() * 5), between(rnd, 0.35, 0.5), rnd);
+  const w = r * between(rnd, 0.22, 0.28);
+  const tops: Point[] = [
+    [cx - rx * between(rnd, 0.32, 0.5), cy + ry * between(rnd, -0.02, 0.12)],
+    [cx + rx * between(rnd, 0.32, 0.5), cy + ry * between(rnd, -0.08, 0.08)],
+  ];
+  if (rnd() < 0.72) tops.push([cx + (rnd() - 0.5) * rx * 0.22, cy - ry * between(rnd, 0.15, 0.3)]);
   return { outline, ink: trunk(x, y, under + r * 0.05, w, tops, rnd) };
 }
 
@@ -532,85 +536,86 @@ function maple(x: number, y: number, r: number, rnd: Rnd): Glyph {
  * ground, on a short trunk.
  */
 function pine(x: number, y: number, r: number, rnd: Rnd): Glyph {
-  const h = r * between(rnd, 2.3, 2.8);
-  const base = y - r * between(rnd, 0.3, 0.42);
+  const h = r * between(rnd, 2.25, 2.85);
+  const base = y - r * between(rnd, 0.22, 0.38);
   const top = y - h;
-  const w = r * between(rnd, 0.72, 0.88);
-  const tiers = 4 + Math.floor(rnd() * 2);
-  const tierH = (base - top) / tiers;
-  const apex: Point = [x + (rnd() - 0.5) * r * 0.2, top];
-  // One side from the apex down: for each tier, a swoop out and down to its tip, then a short
-  // step back in and up to where the next tier springs from.
-  type Seg = { c?: Point; p: Point };
-  const side = (dir: number): Seg[] => {
-    const segs: Seg[] = [];
-    let [px, py] = apex;
-    for (let i = 1; i <= tiers; i++) {
-      const t = i / tiers;
-      const tip: Point = [x + dir * w * t ** 0.85 * between(rnd, 0.9, 1.08), top + tierH * i + (rnd() - 0.5) * tierH * 0.15];
-      // The swoop bows upwards: out first, then down to the tip.
-      const c: Point = [px + (tip[0] - px) * 0.55, py + (tip[1] - py) * 0.25 - tierH * 0.15];
-      segs.push({ c, p: tip });
-      if (i < tiers) {
-        const notch: Point = [x + dir * w * t * between(rnd, 0.35, 0.5), tip[1] - tierH * between(rnd, 0.2, 0.35)];
-        segs.push({ p: notch });
-        [px, py] = notch;
-      }
-    }
-    return segs;
-  };
-  const right = side(1);
-  const left = side(-1);
-  const pts = (s: Seg) => (s.c ? `Q${n(s.c[0])},${n(s.c[1])} ${n(s.p[0])},${n(s.p[1])}` : `L${n(s.p[0])},${n(s.p[1])}`);
-  let d = `M${n(apex[0])},${n(apex[1])}${right.map(pts).join('')}`;
-  // Across the underside, then back up the left side (each segment reversed).
-  const leftTip = left[left.length - 1].p;
-  d += `Q${n(x)},${n(base - tierH * 0.2)} ${n(leftTip[0])},${n(leftTip[1])}`;
-  for (let i = left.length - 1; i >= 0; i--) {
-    const to = i === 0 ? apex : left[i - 1].p;
-    const c = left[i].c;
-    d += c ? `Q${n(c[0])},${n(c[1])} ${n(to[0])},${n(to[1])}` : `L${n(to[0])},${n(to[1])}`;
+  const w = r * between(rnd, 0.76, 0.98);
+  const tiers = 4 + Math.floor(rnd() * 3);
+  const tierGap = (base - top) / (tiers + 0.35);
+  const lean = (rnd() - 0.5) * r * 0.32;
+  const centreAt = (t: number) => x + lean * (1 - t);
+  let outline = '';
+
+  // Separate drooping boughs leave little parchment gaps between the tiers, matching the compact
+  // black-and-white pine marks used on hand-drawn maps better than one solid zig-zag silhouette.
+  for (let i = 0; i < tiers; i++) {
+    const t = (i + 0.72) / tiers;
+    const cy = top + tierGap * (i + 0.82);
+    const cx = centreAt(t);
+    const half = w * t ** 0.76 * between(rnd, 0.88, 1.12);
+    const crown = tierGap * between(rnd, 0.36, 0.55);
+    const droop = tierGap * between(rnd, 0.14, 0.3);
+    const left = cx - half * between(rnd, 0.9, 1.08);
+    const right = cx + half * between(rnd, 0.9, 1.08);
+    outline += `M${n(cx)},${n(cy - crown)}` +
+      `Q${n(cx + half * between(rnd, 0.22, 0.38))},${n(cy - crown * 0.55)} ${n(right)},${n(cy + droop)}` +
+      `Q${n(cx + half * between(rnd, 0.42, 0.6))},${n(cy + droop * 0.48)} ${n(cx)},${n(cy + droop * 0.06)}` +
+      `Q${n(cx - half * between(rnd, 0.42, 0.6))},${n(cy + droop * 0.48)} ${n(left)},${n(cy + droop)}` +
+      `Q${n(cx - half * between(rnd, 0.22, 0.38))},${n(cy - crown * 0.55)} ${n(cx)},${n(cy - crown)}Z`;
   }
-  return { outline: `${d}Z`, ink: limb(x, y, x + (rnd() - 0.5) * 0.6, base - tierH * 0.3, r * 0.2, r * 0.13) };
+
+  // A narrow leader at the top keeps the characteristic spear point even when the first bough is
+  // short, while the visible central trunk ties all the separated tiers into one tree.
+  const apexX = centreAt(0);
+  outline += `M${n(apexX)},${n(top)}Q${n(apexX + r * 0.08)},${n(top + tierGap * 0.42)} ` +
+    `${n(centreAt(0.22) + r * 0.22)},${n(top + tierGap * 0.72)}Q${n(centreAt(0.25))},${n(top + tierGap * 0.55)} ` +
+    `${n(centreAt(0.28) - r * 0.2)},${n(top + tierGap * 0.74)}Q${n(apexX - r * 0.08)},${n(top + tierGap * 0.4)} ${n(apexX)},${n(top)}Z`;
+  // Pine needles are the exception to the parchment-filled broadleaf crowns: filling the tiered
+  // boughs with ink gives the bold brush-like fir marks in the reference and keeps their gaps crisp.
+  return { outline: '', ink: outline + limb(x, y, apexX, top + tierGap * 0.18, r * 0.18, r * 0.07, lean * -0.12) };
 }
 
-/**
- * A weeping willow for riverbanks: a dome of foliage with strands arching out from the crown and
- * falling to an open hem of rounded strand-ends, the trunk showing up through them.
- */
+/** A leaning willow with a few long, leafy sprays that sweep out and curl down. */
 function willow(x: number, y: number, r: number, rnd: Rnd): Glyph {
-  const w = r * between(rnd, 1, 1.15);
-  const cx = x + (rnd() - 0.5) * r * 0.2;
-  const hem = y - r * between(rnd, 0.35, 0.5);
-  const top = hem - r * between(rnd, 1.35, 1.6);
-  const shoulder = hem - r * 0.2;
-  const tall = hem - top;
-  let d = `M${n(cx - w)},${n(shoulder)}` +
-    `C${n(cx - w * 1.05)},${n(top + tall * 0.25)} ${n(cx - w * 0.6)},${n(top)} ${n(cx + (rnd() - 0.5) * w * 0.15)},${n(top)}` +
-    `C${n(cx + w * 0.6)},${n(top)} ${n(cx + w * 1.05)},${n(top + tall * 0.25)} ${n(cx + w)},${n(shoulder)}`;
-  // The hem, right to left: strand bundles with rounded ends, the gaps between them reaching up.
-  const strands = 6 + Math.floor(rnd() * 3);
-  const step = (2 * w) / strands;
-  for (let i = 0; i < strands; i++) {
-    const sx = cx + w - step * (i + 0.5);
-    const tip = hem + r * between(rnd, -0.05, 0.25);
-    const gapX = cx + w - step * (i + 1);
-    const gapY = i === strands - 1 ? shoulder : hem - r * between(rnd, 0.2, 0.45);
-    d += `Q${n(sx + step * 0.5)},${n(tip)} ${n(sx)},${n(tip)}Q${n(sx - step * 0.5)},${n(tip)} ${n(gapX)},${n(gapY)}`;
-  }
-  d += 'Z';
-  // Strands arching out of the crown's top like a fountain and falling to the hem.
-  const arcs = 4 + Math.floor(rnd() * 3);
-  for (let i = 0; i < arcs; i++) {
-    const u = (i + 0.5) / arcs - 0.5;
-    const sx = cx + u * w * 0.5;
-    const sy = top + tall * between(rnd, 0.08, 0.18);
-    const ex = cx + u * w * 1.75;
-    const ey = hem - r * between(rnd, 0.05, 0.3);
-    d += `M${n(sx)},${n(sy)}Q${n(cx + u * w * 1.6)},${n(top - tall * 0.02)} ${n(ex)},${n(ey)}`;
-  }
-  const tops: Point[] = [[cx - w * 0.25, hem - tall * 0.45], [cx + w * 0.2, hem - tall * 0.5]];
-  return { outline: d, ink: trunk(x, y, hem - r * 0.1, r * 0.22, tops, rnd) };
+  const w = r * between(rnd, 0.9, 1.1) * (rnd() < 0.5 ? -1 : 1);
+  const h = r * between(rnd, 1.54, 1.92);
+  const lean = between(rnd, 0.03, 0.19);
+  const p = (across: number, rise: number) => `${n(x + (across + lean * rise) * w)},${n(y - rise * h)}`;
+  const short = between(rnd, 0.25, 0.42);
+  const outer = between(rnd, 0.13, 0.29);
+  const inner = between(rnd, 0.08, 0.23);
+  const shoulder = between(rnd, 0.73, 0.89);
+  const shortTip = p(-0.93, short);
+  const longBranch = p(0.21, 0.41);
+  const shortBranch = p(-0.31, 0.49);
+
+  // Scallops follow the swing of the foliage, with two distinct hanging sprays on the long side.
+  const outline = `M${shortTip}` +
+    `Q${p(-1.06, short + 0.12)} ${p(-0.88, 0.55)}` +
+    `Q${p(-0.94, 0.70)} ${p(-0.66, 0.70)}` +
+    `Q${p(-0.59, shoulder + 0.16)} ${p(-0.26, shoulder)}` +
+    `C${p(-0.08, 1.06)} ${p(0.22, 1.12)} ${p(0.43, 0.93)}` +
+    `Q${p(0.71, 0.96)} ${p(0.76, 0.76)}` +
+    `Q${p(0.99, 0.73)} ${p(0.98, 0.55)}` +
+    `C${p(1.12, 0.48)} ${p(1.14, outer + 0.04)} ${p(1.03, outer)}` +
+    `Q${p(0.94, outer - 0.02)} ${p(0.88, 0.37)}` +
+    `Q${p(0.70, 0.39)} ${p(0.68, 0.51)}` +
+    `Q${p(0.54, 0.53)} ${p(0.43, 0.66)}` +
+    `C${p(0.53, 0.46)} ${p(0.69, inner + 0.17)} ${p(0.47, inner)}` +
+    `C${p(0.38, inner + 0.02)} ${p(0.37, 0.34)} ${longBranch}` +
+    `Q${p(-0.08, 0.58)} ${shortBranch}` +
+    `Q${p(-0.36, 0.38)} ${p(-0.58, 0.41)}` +
+    `Q${p(-0.68, short - 0.02)} ${p(-0.79, short + 0.04)}` +
+    `Q${p(-0.89, short - 0.05)} ${shortTip}Z`;
+
+  const bend = between(rnd, 0.05, 0.16);
+  const ink = `M${p(0.19, 0)}` +
+    `C${p(0.04, 0.08)} ${p(bend, 0.32)} ${longBranch}` +
+    `Q${p(0.14, 0.40)} ${p(bend - 0.02, 0.33)}` +
+    `Q${p(-0.18, 0.40)} ${shortBranch}` +
+    `Q${p(-0.27, 0.40)} ${p(bend - 0.08, 0.28)}` +
+    `C${p(-0.09, 0.19)} ${p(-0.04, 0.07)} ${p(-0.17, 0)}Z`;
+  return { outline, ink };
 }
 
 /** A birch on open ground: a small round, scalloped crown high on a long, slender trunk. */
@@ -634,7 +639,9 @@ function poplar(x: number, y: number, r: number, rnd: Rnd): Glyph {
   const steps = 6;
   const sidePts = (dir: number): Point[] => Array.from({ length: steps - 1 }, (_, i) => {
     const t = (i + 1) / steps;
-    const k = Math.sin(Math.PI * Math.min(1, t ** 0.75 + 0.12)) * between(rnd, 0.9, 1.1);
+    // Stay broad until near the explicit tip. Letting the last side points pinch together makes
+    // the bowed segments cross and form an unwanted loop at the crown.
+    const k = Math.sin(Math.PI * (0.08 + 0.84 * t)) * between(rnd, 0.9, 1.1);
     return [x + (tip - x) * t + dir * w * k, base - h * t];
   });
   const right = sidePts(1);
