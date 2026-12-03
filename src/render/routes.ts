@@ -3,19 +3,24 @@ import { PALETTE } from '../model';
 import type { OsmFeature } from '../osm';
 import type { Point } from '../projection';
 import type { RenderContext } from './context';
-import { el, n, resample } from './dom';
+import { el, n, polyline, resample } from './dom';
 
 const collection = (features: OsmFeature[]): FeatureCollection => ({ type: 'FeatureCollection', features });
 
 /**
- * Road styles after Tolkien's own maps: major roads as a thin double line (like the Old Forest Road
- * in Wilderland), minor roads as a single pen line, tracks and paths dotted.
+ * Road styles after Tolkien's own maps: every road a single solid pen line, major roads drawn
+ * heavier than minor ones; tracks and paths dotted. Railways are a minor-road line with cross-ties.
  */
 const ROAD_STYLE = {
-  major: { outer: 4.6, inner: 2.2 },
+  major: { ink: 2.6 },
   minor: { ink: 1.3 },
   track: { ink: 1.3, dash: '0.1 4.5' },
 } as const;
+
+/** Track closer than this (px) to railway already drawn is part of the same corridor. */
+const RAIL_MERGE = 6;
+/** Distance between cross-ties along a railway, px. */
+const TIE_SPACING = 12;
 
 function lines(f: OsmFeature): Position[][] {
   if (f.geometry.type === 'LineString') return [f.geometry.coordinates];
@@ -33,7 +38,7 @@ export function drawRoutes(ctx: RenderContext, layer: SVGGElement): void {
   };
   const line = { fill: 'none', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' };
 
-  // Dotted tracks first, then single-line roads; double-line major roads cross over both.
+  // Dotted tracks first, then minor roads; major roads are inked over both.
   if (paths.track) {
     el('path', { ...line, d: paths.track, stroke: PALETTE.inkSoft, 'stroke-width': ROAD_STYLE.track.ink, 'stroke-dasharray': ROAD_STYLE.track.dash }, layer);
   }
@@ -41,29 +46,130 @@ export function drawRoutes(ctx: RenderContext, layer: SVGGElement): void {
     el('path', { ...line, d: paths.minor, stroke: PALETTE.ink, 'stroke-width': ROAD_STYLE.minor.ink }, layer);
   }
   if (paths.major) {
-    el('path', { ...line, d: paths.major, stroke: PALETTE.ink, 'stroke-width': ROAD_STYLE.major.outer }, layer);
-    el('path', { ...line, d: paths.major, stroke: PALETTE.parchment, 'stroke-width': ROAD_STYLE.major.inner }, layer);
+    el('path', { ...line, d: paths.major, stroke: PALETTE.ink, 'stroke-width': ROAD_STYLE.major.ink }, layer);
   }
 
-  if (ctx.osm.railways.length) {
-    const railPath = ctx.proj.path(collection(ctx.osm.railways)) ?? '';
-    let ticks = '';
-    for (const rail of ctx.osm.railways) {
-      for (const coords of lines(rail)) {
-        const pts: Point[] = coords.map(([lon, lat]) => ctx.proj.project(lon, lat));
-        const samples = resample(pts, 12);
-        for (let i = 1; i < samples.length - 1; i++) {
-          const [ax, ay] = samples[i - 1];
-          const [bx, by] = samples[i + 1];
-          const len = Math.hypot(bx - ax, by - ay) || 1;
-          const nx = (-(by - ay) / len) * 3.2;
-          const ny = ((bx - ax) / len) * 3.2;
-          const [x, y] = samples[i];
-          ticks += `M${n(x - nx)},${n(y - ny)}L${n(x + nx)},${n(y + ny)}`;
+  drawRailways(ctx, layer, line);
+}
+
+/**
+ * Railways, one line per corridor. Double track, sidings and station yards are mapped as several
+ * parallel lines a few metres apart; drawn as they are, they bundle into a thick smear with doubled
+ * cross-ties. Lines are taken longest first, and any stretch near track already drawn is dropped.
+ */
+function drawRailways(ctx: RenderContext, layer: SVGGElement, line: Record<string, string>): void {
+  if (!ctx.osm.railways.length) return;
+  const pieces: Point[][] = [];
+  for (const rail of ctx.osm.railways) {
+    for (const coords of lines(rail)) pieces.push(coords.map(([lon, lat]) => ctx.proj.project(lon, lat)));
+  }
+  const tracks = joinPieces(pieces).map((t) => resample(t, 3));
+  tracks.sort((a, b) => b.length - a.length);
+
+  // Every drawn sample is indexed with its track and position along it. A sample counts as near
+  // drawn railway if it lies within RAIL_MERGE of another track, or of this same track further back
+  // than the stretch just walked (so a line that doubles back along its twin is caught too).
+  type Sample = { x: number; y: number; track: number; index: number };
+  const cell = RAIL_MERGE;
+  const grid = new Map<string, Sample[]>();
+  const recent = Math.ceil((RAIL_MERGE * 4) / 3);
+  const near = (x: number, y: number, track: number, index: number) => {
+    const gx = Math.floor(x / cell);
+    const gy = Math.floor(y / cell);
+    for (let j = gy - 1; j <= gy + 1; j++) {
+      for (let i = gx - 1; i <= gx + 1; i++) {
+        for (const q of grid.get(`${i},${j}`) ?? []) {
+          if (q.track === track && index - q.index <= recent) continue;
+          if (Math.hypot(q.x - x, q.y - y) < RAIL_MERGE) return true;
         }
       }
     }
-    el('path', { ...line, d: railPath, stroke: PALETTE.ink, 'stroke-width': 1.4 }, layer);
-    if (ticks) el('path', { d: ticks, fill: 'none', stroke: PALETTE.ink, 'stroke-width': 1.1 }, layer);
+    return false;
+  };
+  const add = (s: Sample) => {
+    const k = `${Math.floor(s.x / cell)},${Math.floor(s.y / cell)}`;
+    const list = grid.get(k);
+    if (list) list.push(s);
+    else grid.set(k, [s]);
+  };
+
+  const runs: Point[][] = [];
+  tracks.forEach((track, t) => {
+    let run: Point[] = [];
+    let prev: Point | null = null;
+    let prevNear = false;
+    track.forEach((p, index) => {
+      const isNear = near(p[0], p[1], t, index);
+      if (isNear) {
+        // A branch rejoining the corridor runs on to meet it, rather than stopping short.
+        if (run.length) run.push(p);
+        if (run.length > 1) runs.push(run);
+        run = [];
+      } else {
+        if (!run.length && prev && prevNear) run.push(prev);
+        run.push(p);
+        add({ x: p[0], y: p[1], track: t, index });
+      }
+      prev = p;
+      prevNear = isNear;
+    });
+    if (run.length > 1) runs.push(run);
+  });
+
+  let d = '';
+  let ties = '';
+  for (const run of runs) {
+    d += polyline(run);
+    const samples = resample(run, TIE_SPACING);
+    for (let i = 1; i < samples.length - 1; i++) {
+      const [ax, ay] = samples[i - 1];
+      const [bx, by] = samples[i + 1];
+      const len = Math.hypot(bx - ax, by - ay) || 1;
+      const nx = (-(by - ay) / len) * 3.2;
+      const ny = ((bx - ax) / len) * 3.2;
+      const [x, y] = samples[i];
+      ties += `M${n(x - nx)},${n(y - ny)}L${n(x + nx)},${n(y + ny)}`;
+    }
   }
+  if (d) el('path', { ...line, d, stroke: PALETTE.ink, 'stroke-width': ROAD_STYLE.minor.ink }, layer);
+  if (ties) el('path', { d: ties, fill: 'none', stroke: PALETTE.ink, 'stroke-width': 1.1 }, layer);
+}
+
+/**
+ * Rejoin lines whose ends meet (tile cuts split one railway into pieces), so each railway is walked
+ * as one line; otherwise a piece starting where the last one ended would begin a few pixels late.
+ */
+function joinPieces(pieces: Point[][]): Point[][] {
+  const meet = (a: Point, b: Point) => Math.hypot(a[0] - b[0], a[1] - b[1]) < 1;
+  // Double track is often mapped as two lines with the same ends; keep one, or the join below
+  // would run out along one and back along its twin.
+  const lines: Point[][] = [];
+  for (const p of pieces) {
+    if (p.length < 2) continue;
+    const [s, e] = [p[0], p[p.length - 1]];
+    const twin = lines.some((q) => {
+      const [qs, qe] = [q[0], q[q.length - 1]];
+      return (meet(s, qs) && meet(e, qe)) || (meet(s, qe) && meet(e, qs));
+    });
+    if (!twin) lines.push(p.slice());
+  }
+  let joined = true;
+  while (joined) {
+    joined = false;
+    for (let i = 0; i < lines.length && !joined; i++) {
+      for (let j = 0; j < lines.length && !joined; j++) {
+        if (i === j) continue;
+        const a = lines[i];
+        const b = lines[j];
+        let merged: Point[] | null = null;
+        if (meet(a[a.length - 1], b[0])) merged = [...a, ...b.slice(1)];
+        else if (meet(a[a.length - 1], b[b.length - 1])) merged = [...a, ...b.slice(0, -1).reverse()];
+        if (!merged) continue;
+        lines[i] = merged;
+        lines.splice(j, 1);
+        joined = true;
+      }
+    }
+  }
+  return lines;
 }
