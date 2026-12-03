@@ -91,6 +91,7 @@ The look follows J.R.R. Tolkien's own maps, especially *Wilderland* (1937) and h
 - **Fonts.** The plan bundles WOFF2 files only, but resvg can't read WOFF2. TTF copies are bundled for the PNG renderer, and the WOFF2 files are used for the page and for embedding in exported SVGs.
 - **Rectangular maps** use the same pipeline with a rectangular bounding box, clip and neatline. The canvas keeps its longest side at 2048 px, and PNG export scales the longest side to 4096 px.
 - **Cache keys** are `map:v4:{circle|rect}:{seed}` (`MAP_CACHE_VERSION` in `src/input.ts`). Bundles cached under older versions are deleted on startup.
+- **Thin water in blue only.** Water areas averaging under 3 px wide (ditches, drains, narrow channels) are drawn in water blue without the ink outline or ripples, which would turn them into black squiggles.
 - **Streams don't block symbols.** Mountains and trees avoid rivers, canals, lakes and sea, but not streams.
 - **Miles.** Inputs, the title, the scale bar, neatline graduations and export filenames use miles. The limits stay within the plan's metric caps: 15 mi ≈ 24.1 km radius.
 - **Path clipping.** All geographic paths are clipped to the canvas (d3 `clipExtent`), which keeps resvg from allocating huge buffers during PNG export.

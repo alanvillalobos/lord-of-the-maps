@@ -118,9 +118,37 @@ function rippleLines(ctx: RenderContext, ring: Point[], isHole: boolean, offset:
   return lines;
 }
 
+/** Water areas narrower than this on average (px) are drawn without an ink outline. */
+const NARROW_WATER = 3;
+/** A tile-cut sliver of a larger water body this big (px²) or more keeps its outline, to match the rest. */
+const NARROW_PIECE_AREA = 2000;
+
+/** Whether a water area is a thin channel: its mean width (2 × area ÷ perimeter) is under NARROW_WATER. */
+function isNarrowWater(ctx: RenderContext, f: OsmFeature): boolean {
+  if (f.properties.water === 'ocean') return false;
+  const area = ctx.proj.path.area(f);
+  if (f.properties.tile_piece === 'yes' && area >= NARROW_PIECE_AREA) return false;
+  const perimeter = ctx.proj.path.measure(f);
+  return perimeter > 0 && (2 * area) / perimeter < NARROW_WATER;
+}
+
 /** Water bodies: lakes, reservoirs, wide rivers and the sea, each piece cut at tile edges. */
 export function drawWaterAreas(ctx: RenderContext, layer: SVGGElement): void {
-  const water = ctx.osm.waterAreas;
+  if (!ctx.osm.waterAreas.length) return;
+  const narrow = ctx.osm.waterAreas.filter((f) => isNarrowWater(ctx, f));
+  const water = ctx.osm.waterAreas.filter((f) => !narrow.includes(f));
+  // Ditches, drains and thin channels: an inked outline would swallow them into a black squiggle,
+  // so they are drawn in water blue alone, widened a little so they still read.
+  if (narrow.length) {
+    el('path', {
+      d: ctx.proj.path(collection(narrow)) ?? '',
+      fill: PALETTE.water,
+      stroke: PALETTE.water,
+      'stroke-width': 2.4,
+      'stroke-linejoin': 'round',
+      'stroke-linecap': 'round',
+    }, layer);
+  }
   if (!water.length) return;
   el('path', { d: ctx.proj.path(collection(water)) ?? '', fill: PALETTE.water, 'fill-rule': 'nonzero' }, layer);
   el('path', {
