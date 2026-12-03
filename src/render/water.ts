@@ -157,8 +157,11 @@ function rippleLines(ctx: RenderContext, ring: Point[], isHole: boolean, offset:
     const d = (offset + noise(x * 0.04, y * 0.04) * 1.5) * sign;
     const px = x + nx * d;
     const py = y + ny * d;
-    // In narrow water the offset would cross onto the far bank: break the line there instead.
-    if (!ctx.water.at(px, py)) {
+    // In narrow water the ripple would run down the middle like a second outline, and along an
+    // edge shared with another piece of the same lake there is no shore: break the line there.
+    const far = d * 2.2;
+    const shared = ctx.water.at(x - nx * 4 * sign, y - ny * 4 * sign);
+    if (shared || !ctx.water.at(px, py) || !ctx.water.at(x + nx * far, y + ny * far)) {
       if (current.length > 2) lines.push(current);
       current = [];
       continue;
@@ -192,12 +195,54 @@ function isNarrowWater(ctx: RenderContext, body: OsmFeature[]): boolean {
   return shore > 0 && (2 * area) / shore < NARROW_WATER;
 }
 
+function segmentDistance(px: number, py: number, [ax, ay]: Point, [bx, by]: Point): number {
+  const dx = bx - ax;
+  const dy = by - ay;
+  const t = Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / (dx * dx + dy * dy || 1)));
+  return Math.hypot(px - ax - t * dx, py - ay - t * dy);
+}
+
+/** Whether two water bodies touch or lie within `gap` px of each other. */
+function touches(ctx: RenderContext, a: OsmFeature[], b: OsmFeature[], gap = 3): boolean {
+  const boxOf = (body: OsmFeature[]) =>
+    body.map((f) => ctx.proj.path.bounds(f)).reduce(([[x0, y0], [x1, y1]], [[u0, v0], [u1, v1]]) =>
+      [[Math.min(x0, u0), Math.min(y0, v0)], [Math.max(x1, u1), Math.max(y1, v1)]]);
+  const [[ax0, ay0], [ax1, ay1]] = boxOf(a);
+  const [[bx0, by0], [bx1, by1]] = boxOf(b);
+  if (ax0 > bx1 + gap || bx0 > ax1 + gap || ay0 > by1 + gap || by0 > ay1 + gap) return false;
+  const ringsOf = (body: OsmFeature[]) => body.flatMap((f) => projectPolygons(ctx, f.geometry));
+  const bPolys = ringsOf(b);
+  for (const poly of ringsOf(a)) {
+    for (const p of resample(poly[0], 2)) {
+      for (const other of bPolys) {
+        if (pointInRing(p[0], p[1], other[0])) return true;
+        const ring = other[0];
+        for (let i = 1; i < ring.length; i++) if (segmentDistance(p[0], p[1], ring[i - 1], ring[i]) < gap) return true;
+      }
+    }
+  }
+  return false;
+}
+
 /** Water bodies: lakes, reservoirs, wide rivers and the sea, each piece cut at tile edges. */
 export function drawWaterAreas(ctx: RenderContext, layer: SVGGElement): void {
   if (!ctx.osm.waterAreas.length) return;
-  const narrow: OsmFeature[] = [];
-  const water: OsmFeature[] = [];
-  for (const body of groupAcrossTiles(ctx, ctx.osm.waterAreas)) (isNarrowWater(ctx, body) ? narrow : water).push(...body);
+  const narrowBodies: OsmFeature[][] = [];
+  const waterBodies: OsmFeature[][] = [];
+  for (const body of groupAcrossTiles(ctx, ctx.osm.waterAreas)) (isNarrowWater(ctx, body) ? narrowBodies : waterBodies).push(body);
+  // OSM often maps one lake as several touching polygons. A small piece touching an outlined lake
+  // is part of that lake, not a pond, so it gets the outline too (repeated for chains of pieces).
+  for (let changed = true; changed;) {
+    changed = false;
+    for (let i = narrowBodies.length - 1; i >= 0; i--) {
+      if (waterBodies.some((body) => touches(ctx, narrowBodies[i], body))) {
+        waterBodies.push(...narrowBodies.splice(i, 1));
+        changed = true;
+      }
+    }
+  }
+  const narrow = narrowBodies.flat();
+  const water = waterBodies.flat();
   // Ponds, narrow lakes, drains and thin channels: an inked outline would swallow them into a black
   // squiggle, so they are drawn in water blue alone, widened a little along the shore (not along
   // tile cuts, where the widening would stick out as a bar) so they still read.
@@ -213,15 +258,16 @@ export function drawWaterAreas(ctx: RenderContext, layer: SVGGElement): void {
     }, layer);
   }
   if (!water.length) return;
+  // The outline goes down first and the water on top, grown 1.5 px along the shore, so only the
+  // outline's outer 1.4 px shows. Where pieces of one lake touch or overlap their shared edges
+  // vanish under the water, and slivers of land under 3 px between them close up instead of
+  // showing as a heavy double line.
+  const shore = outlinePath(ctx, water);
+  const grow = 1.5;
+  const round = { 'stroke-linejoin': 'round', 'stroke-linecap': 'round' } as const;
+  el('path', { d: shore, fill: 'none', stroke: PALETTE.ink, 'stroke-width': 2 * (grow + 1.4), ...round }, layer);
   el('path', { d: ctx.proj.path(collection(water)) ?? '', fill: PALETTE.water, 'fill-rule': 'nonzero' }, layer);
-  el('path', {
-    d: outlinePath(ctx, water),
-    fill: 'none',
-    stroke: PALETTE.ink,
-    'stroke-width': 1.4,
-    'stroke-linejoin': 'round',
-    'stroke-linecap': 'round',
-  }, layer);
+  el('path', { d: shore, fill: 'none', stroke: PALETTE.water, 'stroke-width': 2 * grow, ...round }, layer);
 
   const ripples: string[] = [];
   for (const f of water) {
