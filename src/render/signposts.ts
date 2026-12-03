@@ -6,7 +6,8 @@ import { type Box, boxesOverlap, el, n, polyline } from './dom';
 
 /**
  * Signposts: arrows at the map's edge pointing toward a larger town or city that lies beyond it,
- * labelled with its name and distance, as on old road maps ("To London 14 miles").
+ * labelled with its name and distance, as on old road maps ("To London 14 miles"). The words sit
+ * in a small parchment cartouche on the shaft, styled like the scale bar's.
  */
 export type Signpost = {
   name: string;
@@ -15,18 +16,22 @@ export type Signpost = {
   tip: Point;
   dir: Point;
   length: number;
-  /** Width of the words, centred on the shaft inside the map. */
-  textSpan: number;
-  /** How far the head reaches past the edge (negative: it stops short of it). */
-  overshoot: number;
+  /** The level cartouche on the shaft inside the map: its size and how much shaft it covers. */
+  card: { w: number; h: number; span: number };
+  /** Distance from the tip back to the near side of the cartouche. */
+  cardFrom: number;
   boxes: Box[];
 };
 
 const MAX_SIGNPOSTS = 4;
 /** Minimum angle between two signposts, so arrows don't crowd one stretch of the rim. */
 const MIN_SEPARATION = (50 * Math.PI) / 180;
-const NAME_SIZE = 22;
+/** Type sizes match the scale bar: italic caption, roman figures. */
+const NAME_SIZE = 21;
 const DIST_SIZE = 18;
+const CARD_H = 64;
+/** Shaft showing behind the cartouche, where the fletching goes. */
+const TAIL = 44;
 /** How far the arrowhead reaches out past the map's edge, as if leaving the map. */
 const OVERSHOOT = 34;
 /** Clear shaft between the words and the edge. */
@@ -92,27 +97,33 @@ export function placeSignposts(ctx: RenderContext, onMap: Place[], reserved: Box
     const dir: Point = [Math.cos(c.angle), Math.sin(c.angle)];
     const side: Point = [-dir[1], dir[0]];
     const text = label({ name: c.name, miles: c.km / KM_PER_MILE });
-    const textWidth = ctx.measure(text.name, NAME_SIZE, false, 0.5) + 10 + ctx.measure(text.dist, DIST_SIZE, true);
-    const textSpan = textWidth + 50;
+    const w = Math.max(ctx.measure(text.name, NAME_SIZE, true), ctx.measure(text.dist, DIST_SIZE)) + 40;
+    // The card stays level, so the length of shaft it covers depends on the arrow's slope.
+    const span = Math.min(w / Math.max(Math.abs(dir[0]), 1e-6), CARD_H / Math.max(Math.abs(dir[1]), 1e-6));
+    const card = { w, h: CARD_H, span };
     // Head across the edge if there is room anywhere along it; failing that (the credit line
     // spans most of the bottom margin), stop just inside the edge rather than leave it out.
     const spots = [OVERSHOOT, -10].flatMap((overshoot) =>
       Array.from({ length: 15 }, (_, k) => ({ overshoot, shift: (k % 2 ? 1 : -1) * Math.ceil(k / 2) * 40 })));
     for (const { overshoot, shift } of spots) {
-      const length = textSpan + RIM_GAP + overshoot;
+      // Bare shaft between the card and the edge, and always room for the head clear of the card.
+      const cardFrom = Math.max(overshoot + RIM_GAP, 30);
+      const length = cardFrom + card.span + TAIL;
       const from: Point = [cx + side[0] * shift, cy + side[1] * shift];
       const reach = toEdge(ctx, from, dir);
-      if (!Number.isFinite(reach) || reach < textSpan + RIM_GAP + 40) continue;
+      if (!Number.isFinite(reach) || reach < RIM_GAP + card.span + TAIL + 30) continue;
       const tip: Point = [from[0] + dir[0] * (reach + overshoot), from[1] + dir[1] * (reach + overshoot)];
-      // Boxes along the shaft, covering the arrow and the words above it.
-      const boxes: Box[] = [];
-      for (let d = 0; d <= length; d += 18) {
-        const x = tip[0] - dir[0] * d - side[0] * 12;
-        const y = tip[1] - dir[1] * d - side[1] * 12;
-        boxes.push({ x0: x - 16, y0: y - 16, x1: x + 16, y1: y + 16 });
+      // The card's box, and small boxes along the bare shaft.
+      const inset = cardFrom + card.span / 2;
+      const [mx, my] = [tip[0] - dir[0] * inset, tip[1] - dir[1] * inset];
+      const boxes: Box[] = [{ x0: mx - card.w / 2 - 4, y0: my - card.h / 2 - 4, x1: mx + card.w / 2 + 4, y1: my + card.h / 2 + 4 }];
+      for (let d = 0; d <= length; d += 16) {
+        const x = tip[0] - dir[0] * d;
+        const y = tip[1] - dir[1] * d;
+        boxes.push({ x0: x - 12, y0: y - 12, x1: x + 12, y1: y + 12 });
       }
       if (boxes.some((b) => reserved.some((r) => boxesOverlap(b, r)) || placed.some((p) => p.boxes.some((q) => boxesOverlap(b, q))))) continue;
-      placed.push({ name: c.name, miles: c.km / KM_PER_MILE, tip, dir, length, textSpan, overshoot, boxes });
+      placed.push({ name: c.name, miles: c.km / KM_PER_MILE, tip, dir, length, card, cardFrom, boxes });
       angles.push(c.angle);
       break;
     }
@@ -120,7 +131,7 @@ export function placeSignposts(ctx: RenderContext, onMap: Place[], reserved: Box
   return placed;
 }
 
-/** Draw signposts: a slender inked arrow along the line to the place, its name written above. */
+/** Draw signposts: a slender inked arrow along the line to the place, with its cartouche. */
 export function drawSignposts(layer: SVGGElement, signposts: Signpost[]): void {
   for (const s of signposts) {
     const [tx, ty] = s.tip;
@@ -138,26 +149,18 @@ export function drawSignposts(layer: SVGGElement, signposts: Signpost[]): void {
       el('path', { d: polyline([back(-6), [tail[0] + dx * (k + 8), tail[1] + dy * (k + 8)], back(6)]), 'stroke-width': 1.2, ...ink }, g);
     }
 
-    // Text sits along the shaft, upright: on arrows pointing left it is turned the other way.
-    let angle = (Math.atan2(dy, dx) * 180) / Math.PI;
-    const flip = dx < 0;
-    if (flip) angle += 180;
-    const inset = s.overshoot + RIM_GAP + s.textSpan / 2;
-    const mid: Point = [tx - dx * inset, ty - dy * inset];
-    const text = el('text', {
-      x: n(mid[0]),
-      y: n(mid[1] - 8),
-      'text-anchor': 'middle',
-      fill: PALETTE.ink,
-      stroke: PALETTE.parchment,
-      'stroke-width': 3.5,
-      'stroke-opacity': 0.9,
-      'stroke-linejoin': 'round',
-      'paint-order': 'stroke fill',
-      transform: `rotate(${n(angle)} ${n(mid[0])} ${n(mid[1])})`,
-    }, g);
+    // The cartouche sits level on the shaft, like the scale bar's.
+    const inset = s.cardFrom + s.card.span / 2;
+    const [mx, my] = [tx - dx * inset, ty - dy * inset];
+    const card = el('g', {}, g);
+    el('rect', {
+      x: n(mx - s.card.w / 2), y: n(my - s.card.h / 2), width: n(s.card.w), height: s.card.h, rx: 4,
+      fill: PALETTE.parchment, 'fill-opacity': 0.92, stroke: PALETTE.ink, 'stroke-width': 1.2,
+    }, card);
     const words = label(s);
-    el('tspan', { 'font-size': NAME_SIZE, 'letter-spacing': 0.5 }, text).textContent = words.name;
-    el('tspan', { 'font-size': DIST_SIZE, 'font-style': 'italic', dx: 10 }, text).textContent = words.dist;
+    el('text', { x: n(mx), y: n(my - 5), 'font-size': NAME_SIZE, 'font-style': 'italic', 'text-anchor': 'middle', fill: PALETTE.ink }, card)
+      .textContent = words.name;
+    el('text', { x: n(mx), y: n(my + 21), 'font-size': DIST_SIZE, 'text-anchor': 'middle', fill: PALETTE.ink }, card)
+      .textContent = words.dist;
   }
 }
