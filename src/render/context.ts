@@ -11,6 +11,8 @@ export type RenderContext = {
   /** OSM layers already filtered to the requested detail. */
   osm: Classified;
   detail: Detail;
+  /** Winter: every tree but the conifers is bare. */
+  winter: boolean;
   random: Random;
   defs: SVGDefsElement;
   /** Document-unique id, so an old preview and a new render never share clip or pattern ids. */

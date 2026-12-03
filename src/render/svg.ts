@@ -36,6 +36,9 @@ const LAYER_NAMES = [
 
 let renderCount = 0;
 
+/** Drawing choices that need no new data: the map redraws from what it already has. */
+export type RenderOptions = { winter?: boolean };
+
 export type RenderStats = { labels: number; relief: number; settlements: number };
 
 /** Compose the complete map as a detached SVG element. */
@@ -43,16 +46,17 @@ export function renderMap(
   data: MapData,
   measure: Measure,
   detail: Detail = MAX_DETAIL,
+  options: RenderOptions = {},
 ): { svg: SVGSVGElement; stats: RenderStats } {
   try {
-    return compose(data, measure, detail);
+    return compose(data, measure, detail, options);
   } catch (cause) {
     if (cause instanceof MapError) throw cause;
     throw new MapError('render-failed', cause instanceof Error ? cause.message : String(cause), { cause });
   }
 }
 
-function compose(data: MapData, measure: Measure, detail: Detail): { svg: SVGSVGElement; stats: RenderStats } {
+function compose(data: MapData, measure: Measure, detail: Detail, options: RenderOptions): { svg: SVGSVGElement; stats: RenderStats } {
   const prefix = `fm${++renderCount}-`;
   const classified = classify(data.features);
   const proj = createProjection(data);
@@ -72,6 +76,7 @@ function compose(data: MapData, measure: Measure, detail: Detail): { svg: SVGSVG
     proj,
     osm: applyDetail(classified, detail, proj),
     detail,
+    winter: options.winter ?? false,
     random: createRandom(seedString(data.request.centre, data.request.shape)),
     defs,
     id: (name) => prefix + name,

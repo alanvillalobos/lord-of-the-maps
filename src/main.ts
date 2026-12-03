@@ -111,6 +111,7 @@ function scheduleRedraw(): void {
   redrawTimer = setTimeout(() => void redraw(), 250);
 }
 overallSlider.addEventListener('change', scheduleRedraw);
+$<HTMLInputElement>('winter').addEventListener('change', scheduleRedraw);
 layerSliders.addEventListener('change', scheduleRedraw);
 
 // ---------------------------------------------------------------------------------------------
@@ -154,7 +155,8 @@ async function draw(data: MapData): Promise<void> {
   setProgress('Inking the map…');
   await fontsReady;
   await nextFrame();
-  const { svg, stats } = renderMap(data, measure, parseDetail(readForm(form)));
+  const values = readForm(form);
+  const { svg, stats } = renderMap(data, measure, parseDetail(values), { winter: values.winter });
   preview.replaceChildren(svg);
   preview.classList.add('has-map');
   // Fit the preview to the map's aspect ratio, as large as the window allows.

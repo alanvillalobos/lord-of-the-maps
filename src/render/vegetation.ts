@@ -4,8 +4,9 @@ import { PALETTE } from '../model';
 import type { OpenLandKind, OsmFeature } from '../osm';
 import type { RenderContext } from './context';
 import { el, n, polyline, smoothPath } from './dom';
-import { Mask } from './mask';
+import { Mask, SpacingIndex } from './mask';
 import { mulberry32 } from './random';
+import type { Point } from '../projection';
 import type { ReliefGlyph } from './relief';
 import { type PolygonRings, outlineRuns, projectPolygons } from './water';
 
@@ -176,7 +177,8 @@ export function drawOpenLand(ctx: RenderContext, layer: SVGGElement): void {
     const paths = PRESSURE.map(() => '');
     for (const [x, y] of points) {
       const rnd = mulberry32(((x * 73856093) ^ (y * 19349663) ^ kind.length) >>> 0);
-      paths[Math.floor(rnd() * PRESSURE.length)] += spec.draw(x, y, rnd);
+      const draw = kind === 'orchard' && ctx.winter ? bareFruitTree : spec.draw;
+      paths[Math.floor(rnd() * PRESSURE.length)] += draw(x, y, rnd);
     }
     paths.forEach((d, i) => {
       if (!d) return;
@@ -412,85 +414,314 @@ function poissonDisc(
 type Noise = (x: number, y: number) => number;
 
 /**
- * A broadleaf tree as in Tolkien's Mirkwood: a cloud of scalloped lobes over a scooped base, a
- * short trunk and sometimes a tick of ground. Drawn freehand, so no two match: the crown leans and
- * squashes, lobes come in uneven sizes with lopsided bulges, and the pen rarely closes the outline
- * exactly where it began. `r` is the crown radius.
+ * A tree symbol in two parts, as an engraver draws it: `outline` is the foliage, filled with
+ * parchment so it hides what stands behind and inked round its edge; `ink` is the trunk and
+ * branches, filled solid with ink and drawn over the foliage.
  */
-function broadleaf(x: number, y: number, r: number, rnd: () => number): string {
-  const lean = (rnd() - 0.5) * r * 0.3;
-  const rx = r * (0.78 + rnd() * 0.22);
-  const ry = r * (0.95 + rnd() * 0.22);
-  const cx = x + lean;
-  const cy = y - ry - r * 0.05;
-  // Lobe points run from the lower left, over the top, to the lower right, unevenly spaced.
-  const start = Math.PI * (0.9 + rnd() * 0.1);
-  const end = Math.PI * (2.1 - rnd() * 0.1);
-  const lobes = 4 + Math.floor(rnd() * 4);
-  const weights = Array.from({ length: lobes }, () => 0.55 + rnd());
-  const sum = weights.reduce((a, b) => a + b, 0);
-  const pt = (a: number, k: number): [number, number] => [cx + Math.cos(a) * rx * k, cy + Math.sin(a) * ry * k];
+type Glyph = { outline: string; ink: string };
 
-  let [px, py] = pt(start, 0.95 + rnd() * 0.1);
-  const [sx, sy] = [px, py];
-  let d = `M${n(px)},${n(py)}`;
-  let a = start;
-  for (const w of weights) {
-    a += ((end - start) * w) / sum;
-    const [qx, qy] = pt(a, 0.88 + rnd() * 0.2);
-    const len = Math.hypot(qx - px, qy - py) || 1;
-    // Outward bulge, pushed a little forwards or back along the lobe so it is never symmetrical.
-    const bulge = len * (0.6 + rnd() * 0.45);
-    const slide = len * (rnd() - 0.5) * 0.35;
-    const tx = (qx - px) / len;
-    const ty = (qy - py) / len;
-    const ctlX = (px + qx) / 2 + ty * bulge + tx * slide;
-    const ctlY = (py + qy) / 2 - tx * bulge + ty * slide;
-    d += `Q${n(ctlX)},${n(ctlY)} ${n(qx)},${n(qy)}`;
-    [px, py] = [qx, qy];
-  }
-  // Scooped underside back towards the start, landing a touch short or past it.
-  const miss = (rnd() - 0.5) * r * 0.15;
-  const [ux, uy] = [cx + (rnd() - 0.5) * r * 0.3, cy + ry * (0.35 + rnd() * 0.35)];
-  d += `Q${n(ux)},${n(uy)} ${n(sx + miss)},${n(sy + miss * 0.5)}`;
-  // A stub of trunk, slightly bent, starting from the underside's lowest point; in a packed forest
-  // the tree in front hides the rest.
-  const trunkTop = (py + sy) / 4 + uy / 2;
-  const footX = x + (rnd() - 0.5) * 1.5;
-  d += `M${n((px + sx) / 4 + ux / 2)},${n(trunkTop)}Q${n(x + (rnd() - 0.5) * 2)},${n((trunkTop + y) / 2)} ${n(footX)},${n(y)}`;
-  if (rnd() < 0.3) d += `M${n(footX - r * (0.2 + rnd() * 0.2))},${n(y + (rnd() - 0.5))}L${n(footX + r * (0.15 + rnd() * 0.2))},${n(y + (rnd() - 0.5))}`;
+/** A tapering limb from a to b, `wa` wide at a and `wb` at b, bowed sideways by `bend` px. */
+function limb(ax: number, ay: number, bx: number, by: number, wa: number, wb: number, bend = 0): string {
+  const len = Math.hypot(bx - ax, by - ay) || 1;
+  const nx = -(by - ay) / len;
+  const ny = (bx - ax) / len;
+  const mx = (ax + bx) / 2 + nx * bend;
+  const my = (ay + by) / 2 + ny * bend;
+  const wm = (wa + wb) / 4;
+  return `M${n(ax + (nx * wa) / 2)},${n(ay + (ny * wa) / 2)}` +
+    `Q${n(mx + nx * wm)},${n(my + ny * wm)} ${n(bx + (nx * wb) / 2)},${n(by + (ny * wb) / 2)}` +
+    `L${n(bx - (nx * wb) / 2)},${n(by - (ny * wb) / 2)}` +
+    `Q${n(mx - nx * wm)},${n(my - ny * wm)} ${n(ax - (nx * wa) / 2)},${n(ay - (ny * wa) / 2)}Z`;
+}
+
+/**
+ * A trunk rising from the ground at (x, y), flaring a little at the root, to a fork at `forkY`,
+ * where it splits into branches reaching up to each of `tops`.
+ */
+function trunk(x: number, y: number, forkY: number, w: number, tops: Point[], rnd: Rnd): string {
+  const fx = x + (rnd() - 0.5) * w * 0.6;
+  let d = limb(x, y, fx, forkY, w, w * 0.75, (rnd() - 0.5) * w * 0.4);
+  // Root flare, wound the same way as every limb so overlapping shapes never cancel out.
+  d += `M${n(x + w * 1.1)},${n(y)}Q${n(x + w * 0.45)},${n(y - w * 0.15)} ${n(x + w * 0.4)},${n(y - w * 1.6)}` +
+    `L${n(x - w * 0.4)},${n(y - w * 1.6)}Q${n(x - w * 0.45)},${n(y - w * 0.15)} ${n(x - w * 1.1)},${n(y)}Z`;
+  for (const [tx, ty] of tops) d += limb(fx, forkY + w * 0.4, tx, ty, w * 0.6, w * 0.18, (rnd() - 0.5) * w * 0.8);
   return d;
 }
 
 /**
- * A spiky conifer: a narrow spire whose sides step outwards in ragged tiers. Each side is drawn on
- * its own, so tiers don't line up across the trunk, and the spire may lean.
+ * A closed, scalloped crown round (cx, cy): `lobes` bumps of uneven size, bigger over the top
+ * than underneath, where `flat` squashes the outline (0 keeps it round, 1 flattens it entirely).
  */
-function conifer(x: number, y: number, r: number, rnd: () => number): string {
-  const h = r * (2.3 + rnd() * 0.6);
+function scallops(cx: number, cy: number, rx: number, ry: number, lobes: number, flat: number, rnd: Rnd): string {
+  const start = rnd() * Math.PI * 2;
+  const weights = Array.from({ length: lobes }, () => between(rnd, 0.7, 1.3));
+  const sum = weights.reduce((a, b) => a + b, 0);
+  const at = (a: number, k: number): Point => {
+    const s = Math.sin(a);
+    return [cx + Math.cos(a) * rx * k, cy + s * ry * k * (s > 0 ? 1 - flat : 1)];
+  };
+  let a = start;
+  let [px, py] = at(a, between(rnd, 0.95, 1.02));
+  const [sx, sy] = [px, py];
+  let d = `M${n(px)},${n(py)}`;
+  weights.forEach((wt, i) => {
+    a += (Math.PI * 2 * wt) / sum;
+    const [qx, qy] = i === lobes - 1 ? [sx, sy] : at(a, between(rnd, 0.93, 1.03));
+    const len = Math.hypot(qx - px, qy - py) || 1;
+    // Lobes over the top bulge more than those underneath.
+    const under = Math.sin(a - (Math.PI * wt) / sum) > 0.3;
+    const bulge = len * (under ? between(rnd, 0.25, 0.4) : between(rnd, 0.45, 0.7));
+    const tx = (qx - px) / len;
+    const ty = (qy - py) / len;
+    d += `Q${n((px + qx) / 2 + ty * bulge)},${n((py + qy) / 2 - tx * bulge)} ${n(qx)},${n(qy)}`;
+    [px, py] = [qx, qy];
+  });
+  return `${d}Z`;
+}
+
+/**
+ * An oak: a broad, spreading cloud of a crown with many small scallops, flatter underneath, on a
+ * stout trunk that forks into branches reaching up into the foliage.
+ */
+function oak(x: number, y: number, r: number, rnd: Rnd): Glyph {
+  const rx = r * between(rnd, 1, 1.15);
+  const ry = r * between(rnd, 0.62, 0.75);
+  const cx = x + (rnd() - 0.5) * r * 0.2;
+  const under = y - r * between(rnd, 0.62, 0.78);
+  const cy = under - ry * 0.55;
+  const outline = scallops(cx, cy, rx, ry, 9 + Math.floor(rnd() * 4), 0.4, rnd);
+  const w = r * 0.24;
+  const tops: Point[] = [[cx - rx * between(rnd, 0.3, 0.45), cy + ry * 0.05], [cx + rx * between(rnd, 0.3, 0.45), cy]];
+  if (rnd() < 0.6) tops.push([cx + (rnd() - 0.5) * rx * 0.2, cy - ry * 0.2]);
+  return { outline, ink: trunk(x, y, under + r * 0.05, w, tops, rnd) };
+}
+
+/**
+ * A maple: a rounded crown whose lobes each end in a pointed tip between two smaller teeth, so
+ * the outline is jagged like the leaf itself, on a trunk forking into the crown.
+ */
+function maple(x: number, y: number, r: number, rnd: Rnd): Glyph {
+  const rx = r * between(rnd, 0.85, 1);
+  const ry = r * between(rnd, 0.8, 0.95);
+  const cx = x + (rnd() - 0.5) * r * 0.2;
+  const under = y - r * between(rnd, 0.5, 0.65);
+  const cy = under - ry * 0.75;
+  const pt = (a: number, k: number): Point => [cx + Math.cos(a) * rx * k, cy + Math.sin(a) * ry * k];
+  const lobes = 5 + Math.floor(rnd() * 2);
+  const start = rnd() * Math.PI * 2;
+  const span = (Math.PI * 2) / lobes;
+  const pts: Point[] = [];
+  for (let i = 0; i < lobes; i++) {
+    const a = start + i * span;
+    pts.push(
+      pt(a, between(rnd, 0.7, 0.78)),
+      pt(a + span * 0.22, between(rnd, 0.92, 1)),
+      pt(a + span * 0.35, 0.85),
+      pt(a + span * 0.5, between(rnd, 1.06, 1.16)),
+      pt(a + span * 0.65, 0.85),
+      pt(a + span * 0.78, between(rnd, 0.92, 1)),
+    );
+  }
+  const outline = `${pts.map(([px, py], i) => `${i ? 'L' : 'M'}${n(px)},${n(py)}`).join('')}Z`;
+  const tops: Point[] = [[cx - rx * 0.35, cy], [cx + rx * 0.35, cy - ry * 0.05]];
+  return { outline, ink: trunk(x, y, under + r * 0.05, r * 0.2, tops, rnd) };
+}
+
+/**
+ * A pine: tiers of drooping branches, each swooping out and down to a point, widening towards the
+ * ground, on a short trunk.
+ */
+function pine(x: number, y: number, r: number, rnd: Rnd): Glyph {
+  const h = r * between(rnd, 2.3, 2.8);
+  const base = y - r * between(rnd, 0.3, 0.42);
   const top = y - h;
-  const baseY = top + h * (0.8 + rnd() * 0.08);
-  const apex: [number, number] = [x + (rnd() - 0.5) * r * 0.3, top];
-  const tiers = 3 + Math.floor(rnd() * 2);
-  // One side, top to bottom: each tier juts out, then steps back in under the next.
-  const side = (dir: number) => {
-    const w = r * (0.62 + rnd() * 0.25);
-    const pts: [number, number][] = [];
+  const w = r * between(rnd, 0.72, 0.88);
+  const tiers = 4 + Math.floor(rnd() * 2);
+  const tierH = (base - top) / tiers;
+  const apex: Point = [x + (rnd() - 0.5) * r * 0.2, top];
+  // One side from the apex down: for each tier, a swoop out and down to its tip, then a short
+  // step back in and up to where the next tier springs from.
+  type Seg = { c?: Point; p: Point };
+  const side = (dir: number): Seg[] => {
+    const segs: Seg[] = [];
+    let [px, py] = apex;
     for (let i = 1; i <= tiers; i++) {
-      const t = Math.min(1, (i + (rnd() - 0.5) * 0.35) / tiers);
-      const ty = top + (baseY - top) * t;
-      const cx = apex[0] + (x - apex[0]) * t;
-      pts.push([cx + dir * w * t * (0.85 + rnd() * 0.3), ty + (rnd() - 0.5) * 1.2]);
-      if (i < tiers) pts.push([cx + dir * w * t * (0.4 + rnd() * 0.25), ty - h * (0.01 + rnd() * 0.03)]);
+      const t = i / tiers;
+      const tip: Point = [x + dir * w * t ** 0.85 * between(rnd, 0.9, 1.08), top + tierH * i + (rnd() - 0.5) * tierH * 0.15];
+      // The swoop bows upwards: out first, then down to the tip.
+      const c: Point = [px + (tip[0] - px) * 0.55, py + (tip[1] - py) * 0.25 - tierH * 0.15];
+      segs.push({ c, p: tip });
+      if (i < tiers) {
+        const notch: Point = [x + dir * w * t * between(rnd, 0.35, 0.5), tip[1] - tierH * between(rnd, 0.2, 0.35)];
+        segs.push({ p: notch });
+        [px, py] = notch;
+      }
     }
-    return pts;
+    return segs;
   };
   const right = side(1);
-  const left = side(-1).reverse();
-  const outline = [apex, ...right, ...left];
-  const trunkX = x + (rnd() - 0.5) * 1.2;
-  return `${outline.map(([px, py], i) => `${i ? 'L' : 'M'}${n(px)},${n(py)}`).join('')}Z` +
-    `M${n(x)},${n(baseY)}L${n(trunkX)},${n(y + (rnd() - 0.5))}`;
+  const left = side(-1);
+  const pts = (s: Seg) => (s.c ? `Q${n(s.c[0])},${n(s.c[1])} ${n(s.p[0])},${n(s.p[1])}` : `L${n(s.p[0])},${n(s.p[1])}`);
+  let d = `M${n(apex[0])},${n(apex[1])}${right.map(pts).join('')}`;
+  // Across the underside, then back up the left side (each segment reversed).
+  const leftTip = left[left.length - 1].p;
+  d += `Q${n(x)},${n(base - tierH * 0.2)} ${n(leftTip[0])},${n(leftTip[1])}`;
+  for (let i = left.length - 1; i >= 0; i--) {
+    const to = i === 0 ? apex : left[i - 1].p;
+    const c = left[i].c;
+    d += c ? `Q${n(c[0])},${n(c[1])} ${n(to[0])},${n(to[1])}` : `L${n(to[0])},${n(to[1])}`;
+  }
+  return { outline: `${d}Z`, ink: limb(x, y, x + (rnd() - 0.5) * 0.6, base - tierH * 0.3, r * 0.2, r * 0.13) };
+}
+
+/**
+ * A weeping willow for riverbanks: a dome of foliage with strands arching out from the crown and
+ * falling to an open hem of rounded strand-ends, the trunk showing up through them.
+ */
+function willow(x: number, y: number, r: number, rnd: Rnd): Glyph {
+  const w = r * between(rnd, 1, 1.15);
+  const cx = x + (rnd() - 0.5) * r * 0.2;
+  const hem = y - r * between(rnd, 0.35, 0.5);
+  const top = hem - r * between(rnd, 1.35, 1.6);
+  const shoulder = hem - r * 0.2;
+  const tall = hem - top;
+  let d = `M${n(cx - w)},${n(shoulder)}` +
+    `C${n(cx - w * 1.05)},${n(top + tall * 0.25)} ${n(cx - w * 0.6)},${n(top)} ${n(cx + (rnd() - 0.5) * w * 0.15)},${n(top)}` +
+    `C${n(cx + w * 0.6)},${n(top)} ${n(cx + w * 1.05)},${n(top + tall * 0.25)} ${n(cx + w)},${n(shoulder)}`;
+  // The hem, right to left: strand bundles with rounded ends, the gaps between them reaching up.
+  const strands = 6 + Math.floor(rnd() * 3);
+  const step = (2 * w) / strands;
+  for (let i = 0; i < strands; i++) {
+    const sx = cx + w - step * (i + 0.5);
+    const tip = hem + r * between(rnd, -0.05, 0.25);
+    const gapX = cx + w - step * (i + 1);
+    const gapY = i === strands - 1 ? shoulder : hem - r * between(rnd, 0.2, 0.45);
+    d += `Q${n(sx + step * 0.5)},${n(tip)} ${n(sx)},${n(tip)}Q${n(sx - step * 0.5)},${n(tip)} ${n(gapX)},${n(gapY)}`;
+  }
+  d += 'Z';
+  // Strands arching out of the crown's top like a fountain and falling to the hem.
+  const arcs = 4 + Math.floor(rnd() * 3);
+  for (let i = 0; i < arcs; i++) {
+    const u = (i + 0.5) / arcs - 0.5;
+    const sx = cx + u * w * 0.5;
+    const sy = top + tall * between(rnd, 0.08, 0.18);
+    const ex = cx + u * w * 1.75;
+    const ey = hem - r * between(rnd, 0.05, 0.3);
+    d += `M${n(sx)},${n(sy)}Q${n(cx + u * w * 1.6)},${n(top - tall * 0.02)} ${n(ex)},${n(ey)}`;
+  }
+  const tops: Point[] = [[cx - w * 0.25, hem - tall * 0.45], [cx + w * 0.2, hem - tall * 0.5]];
+  return { outline: d, ink: trunk(x, y, hem - r * 0.1, r * 0.22, tops, rnd) };
+}
+
+/** A birch on open ground: a small round, scalloped crown high on a long, slender trunk. */
+function birch(x: number, y: number, r: number, rnd: Rnd): Glyph {
+  const cr = r * between(rnd, 0.6, 0.72);
+  const stem = r * between(rnd, 0.85, 1.05);
+  const cx = x + (rnd() - 0.5) * r * 0.15;
+  const cy = y - stem - cr * 0.8;
+  const outline = scallops(cx, cy, cr * 0.92, cr, 6 + Math.floor(rnd() * 3), 0.1, rnd);
+  const tops: Point[] = [[cx - cr * 0.35, cy - cr * 0.1], [cx + cr * 0.3, cy - cr * 0.2]];
+  return { outline, ink: trunk(x, y, cy + cr * 0.5, r * 0.15, tops, rnd) };
+}
+
+/** A Lombardy poplar by a road: a tall, narrow flame of a crown with wavy sides, on a short trunk. */
+function poplar(x: number, y: number, r: number, rnd: Rnd): Glyph {
+  const h = r * between(rnd, 2.6, 3.1);
+  const w = r * between(rnd, 0.36, 0.44);
+  const base = y - r * 0.4;
+  const tip = x + (rnd() - 0.5) * r * 0.2;
+  // Half-widths up the crown, widest a third of the way up; bumps between them make the waves.
+  const steps = 6;
+  const sidePts = (dir: number): Point[] => Array.from({ length: steps - 1 }, (_, i) => {
+    const t = (i + 1) / steps;
+    const k = Math.sin(Math.PI * Math.min(1, t ** 0.75 + 0.12)) * between(rnd, 0.9, 1.1);
+    return [x + (tip - x) * t + dir * w * k, base - h * t];
+  });
+  const right = sidePts(1);
+  const left = sidePts(-1).reverse();
+  const chain = [[x + w * 0.45, base] as Point, ...right, [tip, base - h] as Point, ...left, [x - w * 0.45, base] as Point];
+  let d = `M${n(chain[0][0])},${n(chain[0][1])}`;
+  for (let i = 1; i < chain.length; i++) {
+    const [px, py] = chain[i - 1];
+    const [qx, qy] = chain[i];
+    const len = Math.hypot(qx - px, qy - py) || 1;
+    // Travelling anticlockwise (up the right, down the left), outward is to the right of travel.
+    const bulge = len * between(rnd, 0.15, 0.3);
+    d += `Q${n((px + qx) / 2 - ((qy - py) / len) * bulge)},${n((py + qy) / 2 + ((qx - px) / len) * bulge)} ${n(qx)},${n(qy)}`;
+  }
+  d += `Q${n(x)},${n(base + w * 0.35)} ${n(chain[0][0])},${n(chain[0][1])}Z`;
+  return { outline: d, ink: limb(x, y, x, base - w * 0.4, r * 0.16, r * 0.1) };
+}
+
+/** How a leafless tree branches: wide and spreading, upright, a tight column, or weeping. */
+type Habit = 'spread' | 'upright' | 'column' | 'weeping';
+
+const HABITS: Record<Habit, { height: number; fork: number; limbs: [number, number]; spread: number; depth: number; width: number }> = {
+  spread: { height: 2.1, fork: 0.32, limbs: [3, 3], spread: 0.55, depth: 2, width: 0.26 },
+  upright: { height: 2.4, fork: 0.4, limbs: [3, 3], spread: 0.5, depth: 2, width: 0.16 },
+  column: { height: 2.9, fork: 0.3, limbs: [3, 3], spread: 0.22, depth: 1, width: 0.18 },
+  weeping: { height: 1.9, fork: 0.42, limbs: [2, 2], spread: 1, depth: 1, width: 0.24 },
+};
+
+/**
+ * A tree in winter: a tapering trunk forking into tapering limbs and twigs, solid ink like the
+ * trunks of trees in leaf. Willows also trail long, fine strands down from their twigs.
+ */
+function bareTree(x: number, y: number, r: number, rnd: Rnd, habit: Habit): string {
+  const spec = HABITS[habit];
+  const h = r * spec.height * between(rnd, 0.92, 1.08);
+  const w = r * spec.width;
+  const forkY = y - h * spec.fork;
+  const levels = spec.depth + 1;
+  // Each level of branching is about 0.68 as long as the one below it.
+  const first = (forkY - (y - h)) / ((1 - 0.68 ** levels) / (1 - 0.68));
+  let d = '';
+  const grow = (px: number, py: number, angle: number, len: number, width: number, depth: number) => {
+    const ex = px + Math.sin(angle) * len;
+    const ey = py - Math.cos(angle) * len;
+    const end = Math.max(0.3, width * 0.6);
+    d += limb(px, py, ex, ey, width, end, (rnd() - 0.5) * len * 0.15);
+    if (depth === 0) {
+      if (habit === 'weeping') {
+        // Fine strands arc over from the twig's end and hang down, short of the ground.
+        const dir = Math.sign(Math.sin(angle)) || 1;
+        for (const out of [0.25, 0.6, 1]) {
+          const fall = ey + (y - ey) * between(rnd, 0.5, 0.7);
+          d += limb(ex, ey, ex + dir * r * 0.45 * out, fall, 0.45, 0.2, -dir * r * 0.25 * out);
+        }
+      }
+      return;
+    }
+    const kids = 2 + (rnd() < 0.35 ? 1 : 0);
+    for (let k = 0; k < kids; k++) {
+      const a = angle + (k - (kids - 1) / 2) * spec.spread * between(rnd, 0.7, 1.2);
+      grow(ex, ey, a, len * between(rnd, 0.6, 0.76), end, depth - 1);
+    }
+  };
+  const fx = x + (rnd() - 0.5) * w * 0.6;
+  d += trunk(x, y, forkY, w, [], rnd);
+  const [lo, hi] = spec.limbs;
+  const limbs = lo + Math.floor(rnd() * (hi - lo + 1));
+  for (let i = 0; i < limbs; i++) {
+    const angle = (i - (limbs - 1) / 2) * spec.spread * 0.9 + (rnd() - 0.5) * 0.2;
+    grow(fx, forkY + w * 0.3, angle, first * between(rnd, 0.85, 1.1), w * 0.7, spec.depth);
+  }
+  return d;
+}
+
+/** Orchard in winter: a small fruit tree with a few bare, forking branches, in pen strokes. */
+function bareFruitTree(x: number, y: number, rnd: Rnd): string {
+  const trunkTop = y - between(rnd, 2.2, 3.2);
+  let d = stroke(rnd, x, y, x + (rnd() - 0.5) * 0.5, trunkTop, 0.1);
+  for (const a of [-0.7, 0, 0.7]) {
+    const angle = a + (rnd() - 0.5) * 0.3;
+    const len = between(rnd, 2.6, 3.8);
+    const ex = x + Math.sin(angle) * len;
+    const ey = trunkTop - Math.cos(angle) * len;
+    d += stroke(rnd, x, trunkTop, ex, ey, 0.15);
+    if (rnd() < 0.6) d += stroke(rnd, (x + ex) / 2, (trunkTop + ey) / 2, ex + Math.sin(angle + 0.6) * 1.5, ey - 1.2, 0.1);
+  }
+  return d;
 }
 
 /** Crown radius for a given tree spacing: wide enough that neighbours overlap, as in Mirkwood. */
@@ -513,6 +744,53 @@ function upland(relief: ReliefGlyph[], x: number, y: number): number {
   return best;
 }
 
+type TreeKind = 'oak' | 'maple' | 'pine' | 'willow' | 'birch' | 'poplar';
+
+const LEAFY: Record<TreeKind, (x: number, y: number, r: number, rnd: Rnd) => Glyph> = { oak, maple, pine, willow, birch, poplar };
+
+/** Every tree but the pine loses its leaves in winter. */
+const BARE: Record<Exclude<TreeKind, 'pine'>, Habit> = {
+  oak: 'spread',
+  maple: 'spread',
+  willow: 'weeping',
+  birch: 'upright',
+  poplar: 'column',
+};
+
+/** How tall each kind stands, in crown radii: the box kept clear of names and symbols. */
+const TALL: Record<TreeKind, number> = { oak: 1.6, maple: 1.6, pine: 2.5, willow: 1.9, birch: 2.1, poplar: 3 };
+
+type Tree = { x: number; y: number; kind: TreeKind; size: number; rnd: Rnd };
+
+/** A mask of the given features' areas, or null when there are none. */
+function areaMask(ctx: RenderContext, features: OsmFeature[]): Mask | null {
+  if (!features.length) return null;
+  const mask = new Mask(ctx.proj.width, ctx.proj.height);
+  mask.paint([{ d: ctx.proj.path(collection(features)) ?? '', fill: true }]);
+  return mask;
+}
+
+/** Projected road centrelines. */
+function roadLines(ctx: RenderContext): Point[][] {
+  const lines: Point[][] = [];
+  const { major, minor, track } = ctx.osm.roads;
+  for (const f of [...major, ...minor, ...track]) {
+    const g = f.geometry;
+    const parts = g.type === 'LineString' ? [g.coordinates] : g.type === 'MultiLineString' ? g.coordinates : [];
+    for (const part of parts) lines.push(part.map(([lon, lat]) => ctx.proj.project(lon, lat)));
+  }
+  return lines;
+}
+
+/**
+ * Layer 9: trees. Every tree stands on land the map data marks for it:
+ * - forests, packed with pines towards the mountains and in patches, willows by lowland water,
+ *   and oaks with patches of maple elsewhere;
+ * - meadow and heath, with a scattering of lone birches and oaks (willows by water, pines on
+ *   the slopes);
+ * - roadsides, where a road runs beside meadow, heath, scrub or orchard: stretches of poplars.
+ * In winter all but the pines are bare.
+ */
 export function drawTrees(
   ctx: RenderContext,
   layer: SVGGElement,
@@ -520,39 +798,127 @@ export function drawTrees(
   relief: ReliefGlyph[] = [],
 ): void {
   const spacing = TREE_SPACING[ctx.detail.vegetation];
-  if (!forestPath || spacing === null) return;
-  const forestMask = new Mask(ctx.proj.width, ctx.proj.height);
-  forestMask.paint([{ d: forestPath, fill: true }]);
-
-  const { rng } = ctx.random.fork('trees');
+  if (spacing === null) return;
+  const { width, height } = ctx.proj;
   const noise: Noise = ctx.random.noise;
   const r = crownRadius(spacing);
-  // Trees stand where their base falls inside a forest; whole trees overhang the edge, as in
+  const forest = new Mask(width, height);
+  if (forestPath) forest.paint([{ d: forestPath, fill: true }]);
+  // Trees stand where their base falls on their land; whole trees overhang the edge, as in
   // Tolkien's maps, rather than being clipped to it.
-  const points = poissonDisc(ctx.proj.width, ctx.proj.height, spacing, rng, (x, y) =>
-    forestMask.at(x, y) && ctx.proj.inside(x, y, r) &&
-    !ctx.blocked.hitsBox({ x0: x - r * 0.8, y0: y - r * 1.6, x1: x + r * 0.8, y1: y }),
-  );
-  // Back to front: each row of trees overlaps the row behind it.
-  points.sort((a, b) => a[1] - b[1] || a[0] - b[0]);
+  const fits = (x: number, y: number, size: number, kind: TreeKind) => ctx.proj.inside(x, y, size) &&
+    !ctx.blocked.hitsBox({ x0: x - size * 0.8, y0: y - size * TALL[kind], x1: x + size * 0.8, y1: y });
+  // Trees off the forest keep the roads clear: none stands with its crown across one.
+  const offRoad = (x: number, y: number, size: number, kind: TreeKind) =>
+    !roads.hitsBox({ x0: x - size * 0.4, y0: y - size * TALL[kind], x1: x + size * 0.4, y1: y });
 
-  let d = '';
-  for (const [x, y] of points) {
-    const rnd = mulberry32(((x * 73856093) ^ (y * 19349663)) >>> 0);
-    const size = r * (0.85 + rnd() * 0.3);
-    // Conifers come in patches, broadleaves elsewhere, and they take over towards the mountains:
-    // nearness to relief tips the noise towards conifers, so slopes are mostly pine but the patches
-    // keep their ragged edges, and lowland pine patches remain.
-    const pine = noise(x * 0.004, y * 0.004) + 1.3 * upland(relief, x, y) > 0.35;
-    d = pine ? conifer(x, y, size, rnd) : broadleaf(x, y, size, rnd);
-    el('path', {
-      d,
-      fill: PALETTE.parchment,
-      stroke: PALETTE.ink,
-      // Pen pressure varies from tree to tree.
-      'stroke-width': n(0.8 + rnd() * 0.35),
-      'stroke-linejoin': 'round',
-      'stroke-linecap': 'round',
-    }, layer);
+  // Willows line the water: a band either side of every river, canal, stream, lake and marsh.
+  const riverside = new Mask(width, height);
+  const bank = Math.max(28, spacing * 2.5) * 2;
+  const { river, canal, stream } = ctx.osm.waterways;
+  const wet = [...ctx.osm.waterAreas, ...ctx.osm.openLand.wetland];
+  riverside.paint([
+    { d: ctx.proj.path(collection([...river, ...canal, ...stream])) ?? '', strokeWidth: bank },
+    ...(wet.length ? [{ d: ctx.proj.path(collection(wet)) ?? '', fill: true, strokeWidth: bank }] : []),
+  ]);
+  const roads = new Mask(width, height);
+  const lines = roadLines(ctx);
+  roads.paint(lines.map((line) => ({ d: polyline(line), strokeWidth: 8 })));
+
+  const trees: Tree[] = [];
+  const seeded = (x: number, y: number, salt = 0) => mulberry32(((x * 73856093) ^ (y * 19349663) ^ salt) >>> 0);
+
+  // Forests.
+  if (forestPath) {
+    const { rng } = ctx.random.fork('trees');
+    const points = poissonDisc(width, height, spacing, rng, (x, y) => forest.at(x, y) && fits(x, y, r, 'oak'));
+    for (const [x, y] of points) {
+      const rnd = seeded(x, y);
+      const size = r * (0.85 + rnd() * 0.3);
+      // Conifers come in patches, broadleaves elsewhere, and they take over towards the mountains:
+      // nearness to relief tips the noise towards conifers, so slopes are mostly pine but the
+      // patches keep their ragged edges, and lowland pine patches remain. By lowland water,
+      // willows, with the odd other tree among them.
+      const high = upland(relief, x, y);
+      let kind: TreeKind = noise(x * 0.004, y * 0.004) + 1.3 * high > 0.35 ? 'pine' : 'oak';
+      if (high < 0.3 && riverside.at(x, y) && rnd() < 0.8) kind = 'willow';
+      else if (kind === 'oak' && noise(x * 0.006 + 311, y * 0.006 - 177) > 0.45) kind = 'maple';
+      trees.push({ x, y, kind, size, rnd });
+    }
+  }
+
+  // Lone trees on meadow and heath, gathered loosely in clumps.
+  const spaced = new SpacingIndex(32);
+  const plains = areaMask(ctx, [...ctx.osm.openLand.meadow, ...ctx.osm.openLand.heath]);
+  if (plains) {
+    const { rng } = ctx.random.fork('lone-trees');
+    const size = r * 0.8;
+    const points = poissonDisc(width, height, spacing * 4, rng, (x, y) =>
+      plains.at(x, y) && !forest.at(x, y) && !ctx.water.at(x, y) && offRoad(x, y, size, 'birch') &&
+      rng() < 0.45 + 0.4 * noise(x * 0.01 - 91, y * 0.01 + 53) && fits(x, y, size, 'birch'));
+    for (const [x, y] of points) {
+      const rnd = seeded(x, y, 0x10e);
+      const high = upland(relief, x, y);
+      const kind: TreeKind = high > 0.4 ? 'pine' : riverside.at(x, y) ? 'willow' : rnd() < 0.6 ? 'birch' : 'oak';
+      trees.push({ x, y, kind, size: size * between(rnd, 0.85, 1.15), rnd });
+      spaced.add(x, y, size * 1.5);
+    }
+  }
+
+  // Poplars along stretches of road beside open green land, on whichever side is green.
+  const { meadow, heath, scrub, orchard } = ctx.osm.openLand;
+  const green = ctx.detail.vegetation >= 3 ? areaMask(ctx, [...meadow, ...heath, ...scrub, ...orchard]) : null;
+  if (green) {
+    const gap = Math.max(8, spacing * 0.7);
+    const offset = 6;
+    const size = r * 0.75;
+    for (const line of lines) {
+      let carry = 0;
+      for (let i = 1; i < line.length; i++) {
+        const [ax, ay] = line[i - 1];
+        const [bx, by] = line[i];
+        const len = Math.hypot(bx - ax, by - ay);
+        if (len === 0) continue;
+        const nx = -(by - ay) / len;
+        const ny = (bx - ax) / len;
+        let t = gap - carry;
+        for (; t <= len; t += gap) {
+          const px = ax + ((bx - ax) * t) / len;
+          const py = ay + ((by - ay) * t) / len;
+          // Avenues, not every road: poplars line some stretches and stop.
+          if (noise(px * 0.005 + 700, py * 0.005 - 300) < 0.15) continue;
+          for (const side of [-1, 1]) {
+            const x = px + nx * side * offset;
+            const y = py + ny * side * offset;
+            if (!green.at(x, y) || forest.at(x, y) || !offRoad(x, y, size, 'poplar') || ctx.water.at(x, y)) continue;
+            if (!spaced.free(x, y, gap * 0.85) || !fits(x, y, size, 'poplar')) continue;
+            const rnd = seeded(x, y, 0x909);
+            trees.push({ x, y, kind: 'poplar', size: size * between(rnd, 0.9, 1.1), rnd });
+            spaced.add(x, y, gap * 0.85);
+          }
+        }
+        carry = len - (t - gap);
+      }
+    }
+  }
+
+  // Back to front: each row of trees overlaps the row behind it.
+  trees.sort((a, b) => a.y - b.y || a.x - b.x);
+  for (const { x, y, kind, size, rnd } of trees) {
+    const glyph = ctx.winter && kind !== 'pine'
+      ? { outline: '', ink: bareTree(x, y, size, rnd, BARE[kind]) }
+      : LEAFY[kind](x, y, size, rnd);
+    if (glyph.outline) {
+      el('path', {
+        d: glyph.outline,
+        fill: PALETTE.parchment,
+        stroke: PALETTE.ink,
+        // Pen pressure varies from tree to tree.
+        'stroke-width': n(0.8 + rnd() * 0.35),
+        'stroke-linejoin': 'round',
+        'stroke-linecap': 'round',
+      }, layer);
+    }
+    el('path', { d: glyph.ink, fill: PALETTE.ink, stroke: PALETTE.ink, 'stroke-width': 0.3, 'stroke-linejoin': 'round' }, layer);
   }
 }
