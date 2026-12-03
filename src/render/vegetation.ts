@@ -414,9 +414,9 @@ function poissonDisc(
 type Noise = (x: number, y: number) => number;
 
 /**
- * A tree symbol with a parchment-filled foliage outline and solid ink for the trunk and branches.
+ * A tree symbol with a parchment-filled outline and optional solid ink for the trunk and branches.
  */
-type Glyph = { outline: string; ink: string };
+type Glyph = { outline: string; ink?: string };
 
 /** A tapering limb from a to b, `wa` wide at a and `wb` at b, bowed sideways by `bend` px. */
 function limb(ax: number, ay: number, bx: number, by: number, wa: number, wb: number, bend = 0): string {
@@ -541,38 +541,43 @@ function pine(x: number, y: number, r: number, rnd: Rnd): Glyph {
   const top = y - h;
   const w = r * between(rnd, 0.76, 0.98);
   const tiers = 4 + Math.floor(rnd() * 3);
-  const tierGap = (base - top) / (tiers + 0.35);
+  const gap = (base - top) / tiers;
   const lean = (rnd() - 0.5) * r * 0.32;
-  const centreAt = (t: number) => x + lean * (1 - t);
-  let outline = '';
+  const centre = (py: number) => x + lean * (y - py) / h;
+  const apex: Point = [centre(top), top];
+  const point = ([px, py]: Point) => `${n(px)},${n(py)}`;
+  const curve = (control: Point, end: Point) => `Q${point(control)} ${point(end)}`;
 
-  // Separate drooping boughs leave little parchment gaps between the tiers, matching the compact
-  // black-and-white pine marks used on hand-drawn maps better than one solid zig-zag silhouette.
-  for (let i = 0; i < tiers; i++) {
-    const t = (i + 0.72) / tiers;
-    const cy = top + tierGap * (i + 0.82);
-    const cx = centreAt(t);
-    const half = w * t ** 0.76 * between(rnd, 0.88, 1.12);
-    const crown = tierGap * between(rnd, 0.36, 0.55);
-    const droop = tierGap * between(rnd, 0.14, 0.3);
-    const left = cx - half * between(rnd, 0.9, 1.08);
-    const right = cx + half * between(rnd, 0.9, 1.08);
-    outline += `M${n(cx)},${n(cy - crown)}` +
-      `Q${n(cx + half * between(rnd, 0.22, 0.38))},${n(cy - crown * 0.55)} ${n(right)},${n(cy + droop)}` +
-      `Q${n(cx + half * between(rnd, 0.42, 0.6))},${n(cy + droop * 0.48)} ${n(cx)},${n(cy + droop * 0.06)}` +
-      `Q${n(cx - half * between(rnd, 0.42, 0.6))},${n(cy + droop * 0.48)} ${n(left)},${n(cy + droop)}` +
-      `Q${n(cx - half * between(rnd, 0.22, 0.38))},${n(cy - crown * 0.55)} ${n(cx)},${n(cy - crown)}Z`;
-  }
+  // Walk one edge from tip to trunk. Reversing its Béziers gives the return edge on the other side.
+  const side = (dir: number) => {
+    let root = apex;
+    const down: string[] = [];
+    const up: string[] = [];
+    for (let i = 0; i < tiers; i++) {
+      const progress = (i + 1) / tiers;
+      const tipY = top + gap * (i + between(rnd, 0.92, 1.12));
+      const notchY = tipY - gap * between(rnd, 0.27, 0.42);
+      const reach = w * progress ** 0.9 * between(rnd, 0.88, 1.12);
+      const tip: Point = [centre(tipY) + dir * reach, tipY];
+      const notch: Point = [centre(notchY) + dir * r * between(rnd, 0.07, 0.13), notchY];
+      const sweep: Point = [
+        root[0] + (tip[0] - root[0]) * between(rnd, 0.16, 0.32),
+        root[1] + (tipY - root[1]) * between(rnd, 0.65, 0.85),
+      ];
+      const underside: Point = [(tip[0] + notch[0]) / 2, tipY - gap * 0.06];
+      down.push(curve(sweep, tip) + curve(underside, notch));
+      up.push(curve(underside, tip) + curve(sweep, root));
+      root = notch;
+    }
+    return { down: down.join(''), up: up.reverse().join(''), root };
+  };
 
-  // A narrow leader at the top keeps the characteristic spear point even when the first bough is
-  // short, while the visible central trunk ties all the separated tiers into one tree.
-  const apexX = centreAt(0);
-  outline += `M${n(apexX)},${n(top)}Q${n(apexX + r * 0.08)},${n(top + tierGap * 0.42)} ` +
-    `${n(centreAt(0.22) + r * 0.22)},${n(top + tierGap * 0.72)}Q${n(centreAt(0.25))},${n(top + tierGap * 0.55)} ` +
-    `${n(centreAt(0.28) - r * 0.2)},${n(top + tierGap * 0.74)}Q${n(apexX - r * 0.08)},${n(top + tierGap * 0.4)} ${n(apexX)},${n(top)}Z`;
-  // Pine needles are the exception to the parchment-filled broadleaf crowns: filling the tiered
-  // boughs with ink gives the bold brush-like fir marks in the reference and keeps their gaps crisp.
-  return { outline: '', ink: outline + limb(x, y, apexX, top + tierGap * 0.18, r * 0.18, r * 0.07, lean * -0.12) };
+  const right = side(1);
+  const left = side(-1);
+  const foot = r * between(rnd, 0.12, 0.16);
+  return {
+    outline: `M${point(apex)}${right.down}L${n(x + foot)},${n(y)}L${n(x - foot)},${n(y)}L${point(left.root)}${left.up}Z`,
+  };
 }
 
 /** A leaning willow with a few long, leafy sprays that sweep out and curl down. */
@@ -782,7 +787,9 @@ export function drawTreeGlyph(
       'stroke-linecap': 'round',
     }, layer);
   }
-  el('path', { d: glyph.ink, fill: PALETTE.ink, stroke: PALETTE.ink, 'stroke-width': 0.3, 'stroke-linejoin': 'round' }, layer);
+  if (glyph.ink) {
+    el('path', { d: glyph.ink, fill: PALETTE.ink, stroke: PALETTE.ink, 'stroke-width': 0.3, 'stroke-linejoin': 'round' }, layer);
+  }
 }
 
 /** How tall each kind stands, in crown radii: the box kept clear of names and symbols. */
