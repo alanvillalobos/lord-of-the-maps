@@ -20,7 +20,6 @@ const overallSlider = $<HTMLInputElement>('detail-all');
 const overallValue = $<HTMLOutputElement>('detail-all-value');
 const layerSliders = $<HTMLDivElement>('detail-layers');
 const homeBox = $<HTMLInputElement>('home');
-const homeNote = $<HTMLParagraphElement>('home-note');
 
 let busy = false;
 let redrawPending = false;
@@ -33,17 +32,6 @@ let current: { svg: SVGSVGElement; data: MapData } | null = null;
 /** The user's own choice, or null to follow the rule. */
 let homeOverride: boolean | null = null;
 
-function syncHomeNote(): void {
-  const { mode } = readForm(form);
-  homeNote.textContent = homeOverride !== null
-    ? 'Set by you. Changing the location goes back to automatic.'
-    : mode === 'coordinates'
-      ? 'Automatic: off for coordinates.'
-      : homeBox.indeterminate
-        ? 'Automatic: decided when the map is drawn. On for an exact street address, off for a town or postcode.'
-        : 'Automatic: on for an exact street address, off for a town or postcode.';
-}
-
 /**
  * A new location: the rule applies again. Coordinates are off straight away; an address is
  * undecided (shown as a dash) until it is looked up.
@@ -53,12 +41,10 @@ function resetHome(): void {
   const coordinates = readForm(form).mode === 'coordinates';
   homeBox.indeterminate = !coordinates;
   if (coordinates) homeBox.checked = false;
-  syncHomeNote();
 }
 
 homeBox.addEventListener('change', () => {
   homeOverride = homeBox.checked;
-  syncHomeNote();
   // Redraw the current map with or without its home; the data doesn't change.
   if (current) {
     current.data = { ...current.data, request: { ...current.data.request, pinpoint: homeBox.checked } };
@@ -228,7 +214,6 @@ async function generate(): Promise<void> {
     const pinpoint = homeOverride ?? exactAddress;
     homeBox.checked = pinpoint;
     homeBox.indeterminate = false;
-    syncHomeNote();
     computeBounds(centre, input.shape); // validate before any network traffic
 
     const data = await loadMapData({ centre, shape: input.shape, displayName, place, pinpoint });
