@@ -40,13 +40,23 @@ The **Overall** slider (Sparse → Full, default Medium) moves six per-layer sli
 | Roads & railways | every road class down to footpaths (residential and unclassified roads are one "minor" class in the tiles) | motorway, trunk and primary roads only; no railways |
 | Rivers & lakes | all rivers, canals, streams and lakes | rivers and large lakes only |
 | Mountains | 44 px spacing: every mapped peak, dense ridges | 115 px spacing: only the highest peaks, sparse ridges |
-| Forests & fields | trees every 24 px, field hatching | forest wash only |
+| Forests & fields | packed trees every 17 px, field hatching | forest wash only |
 | Settlements | every place rank | cities, towns and the top five villages |
 | Names | 80 labels at normal size | 12 labels at 1.6× size |
 
 Detail only filters what is drawn. The cached data is always complete, so moving a slider redraws the current map in about half a second without downloading anything. The rules live in `src/detail.ts`.
 
 All procedural choices (ink jitter, symbol placement, tree rotation) use a seed derived from the rounded centre and radius, so the same request always produces the same map.
+
+## Drawing style
+
+The look follows J.R.R. Tolkien's own maps, especially *Wilderland* (1937) and his Beleriand map (see [reference/](reference/)). No artwork is copied: every symbol is drawn procedurally.
+
+- **Mountains:** jagged pen outlines with a shoulder and a notch on each slope. The east face of the tallest peaks is inked solid, as on the Misty Mountains, and smaller peaks have hatched east faces. Short horizontal strokes shade the west face, and skirt strokes trail from the foot.
+- **Ranges:** mapped ridges, and links between neighbouring summits (never across water), are walked with overlapping peaks and smaller foothills on alternating sides.
+- **Forests:** packed broadleaves with cloud-like scalloped crowns, plus patches of spiky conifers, drawn back to front in ink on parchment. Edge trees stand whole rather than clipped, over a faint wash.
+- **Lines:** major roads are a thin double line, minor roads a single pen line, and tracks are dotted. A faint displacement filter gives water, rivers and roads a hand tremor.
+- **Coasts:** parallel waterlines run out in the water, following a simplified shore so piers and marinas don't tangle them.
 
 ## Where the data comes from
 
@@ -67,7 +77,8 @@ All procedural choices (ink jitter, symbol placement, tree rotation) use a seed 
 - **No Overpass and no elevation tiles.** The plan's Overpass server was constantly at capacity, so map data now comes from vector tiles (above). The Terrarium elevation tiles are gone too, along with what depended on them: shaded elevation bands, terrain-derived hills and ridges, and sea derived from bathymetry. The sea is now the tiles' own ocean shapes.
 - **No administrative boundaries** are drawn.
 - **One line per road.** Ramps, slip roads and interchange loops are left out. Divided roads (freeways, dual carriageways) are mapped as two one-way carriageways. Each carriageway's pieces are chained, and where two of the same class run side by side (within 60 m) in opposite directions, one is dropped. See `collapseDualCarriageways` in `src/tiles.ts`.
-- **Larger symbols.** Settlement marks are 1.8× their base size, mountains about 1.35× (spacing widened to match), and trees 1.3×.
+- **Larger symbols.** Settlement marks are 1.8× their base size and mountains about 1.35× (spacing widened to match).
+- **Hand-drawn style** instead of the plan's tan-faced mountain triangles and cased roads (see *Drawing style*). Trees are not clipped to their forest.
 - **Fonts.** The plan bundles WOFF2 files only, but resvg can't read WOFF2. TTF copies are bundled for the PNG renderer, and the WOFF2 files are used for the page and for embedding in exported SVGs.
 - **Rectangular maps** use the same pipeline with a rectangular bounding box, clip and neatline. The canvas keeps its longest side at 2048 px, and PNG export scales the longest side to 4096 px.
 - **Cache keys** are `map:v3:{circle|rect}:{seed}` (`MAP_CACHE_VERSION` in `src/input.ts`). Bundles cached under older versions are deleted on startup.

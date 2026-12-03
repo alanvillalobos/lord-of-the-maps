@@ -17,6 +17,8 @@ export type RenderContext = {
   id(name: string): string;
   /** Water, settlements, labels and relief symbols: places new symbols must avoid. */
   blocked: Mask;
+  /** Water only: lakes, sea, rivers and canals. */
+  water: Mask;
   /** Minimum-spacing index shared by mountains and hills. */
   relief: SpacingIndex;
   measure(text: string, size: number, italic?: boolean, letterSpacing?: number): number;

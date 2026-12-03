@@ -5,7 +5,7 @@ import type { OpenLandKind, OsmFeature } from '../osm';
 import type { RenderContext } from './context';
 import { el, n } from './dom';
 import { Mask } from './mask';
-import { outlinePath } from './water';
+import { mulberry32 } from './random';
 
 const collection = (features: OsmFeature[]): FeatureCollection => ({ type: 'FeatureCollection', features });
 
@@ -51,16 +51,8 @@ export function drawOpenLand(ctx: RenderContext, layer: SVGGElement): void {
 export function drawForestWash(ctx: RenderContext, layer: SVGGElement): string {
   if (!ctx.osm.forests.length) return '';
   const d = ctx.proj.path(collection(ctx.osm.forests)) ?? '';
-  el('path', { d, fill: PALETTE.forest, 'fill-opacity': 0.26, 'fill-rule': 'nonzero' }, layer);
-  // Dashed edge along real forest boundaries only, not where tiles cut the shape.
-  el('path', {
-    d: outlinePath(ctx, ctx.osm.forests),
-    fill: 'none',
-    stroke: PALETTE.forest,
-    'stroke-width': 1.2,
-    'stroke-opacity': 0.5,
-    'stroke-dasharray': '2 3',
-  }, layer);
+  // Tolkien's forests are made of the trees themselves; the wash only hints at the extent.
+  el('path', { d, fill: PALETTE.forest, 'fill-opacity': 0.12, 'fill-rule': 'nonzero' }, layer);
   return d;
 }
 
@@ -118,63 +110,94 @@ function poissonDisc(
   return out;
 }
 
-/** Tree symbols are drawn at this multiple of their base size. */
-const TREE_SCALE = 1.3;
+type Noise = (x: number, y: number) => number;
 
-function deciduous(x: number, y: number, s: number, rot: number): string {
-  const r = 5.2 * TREE_SCALE * s;
-  const cos = Math.cos(rot);
-  const sin = Math.sin(rot);
-  const p = (dx: number, dy: number) => `${n(x + dx * cos - dy * sin)},${n(y + dx * sin + dy * cos)}`;
-  // Three-lobed crown and a short trunk.
-  return `M${p(-r, 0)}A${n(r * 0.6)},${n(r * 0.6)} 0 0,1 ${p(-r * 0.25, -r * 0.95)}` +
-    `A${n(r * 0.62)},${n(r * 0.62)} 0 0,1 ${p(r * 0.7, -r * 0.55)}` +
-    `A${n(r * 0.55)},${n(r * 0.55)} 0 0,1 ${p(r, r * 0.35)}` +
-    `Q${p(0, r * 0.75)} ${p(-r, 0)}Z` +
-    `M${p(0, r * 0.45)}L${p(0, r * 1.25)}`;
+/**
+ * A broadleaf tree as in Tolkien's Mirkwood: a cloud of scalloped lobes over a flat-ish base,
+ * a short trunk and a tick of ground. `r` is the crown radius.
+ */
+function broadleaf(x: number, y: number, r: number, rnd: () => number): string {
+  const cy = y - r * 1.05;
+  const lobes = 4 + Math.floor(rnd() * 3);
+  // Lobe points run from the lower left, over the top, to the lower right.
+  const start = Math.PI * (0.92 + rnd() * 0.06);
+  const end = Math.PI * (2.08 - rnd() * 0.06);
+  // Taller than wide, like Mirkwood's crowns.
+  const pt = (a: number, k = 1) => [x + Math.cos(a) * r * 0.9 * k, cy + Math.sin(a) * r * 1.05 * k] as const;
+  let [px, py] = pt(start);
+  let d = `M${n(px)},${n(py)}`;
+  for (let i = 1; i <= lobes; i++) {
+    const a = start + ((end - start) * i) / lobes;
+    const [qx, qy] = pt(a, 0.92 + rnd() * 0.14);
+    const bulge = Math.hypot(qx - px, qy - py) * (0.52 + rnd() * 0.12);
+    d += `A${n(bulge)},${n(bulge)} 0 0,1 ${n(qx)},${n(qy)}`;
+    [px, py] = [qx, qy];
+  }
+  // Slightly scooped underside back to the start, then trunk and ground.
+  const [sx, sy] = pt(start);
+  d += `Q${n(x)},${n(cy + r * 0.55)} ${n(sx)},${n(sy)}Z`;
+  // A stub of trunk; in a packed forest the tree in front hides the rest.
+  const trunkTop = cy + r * 0.7;
+  d += `M${n(x)},${n(trunkTop)}L${n(x + (rnd() - 0.5))},${n(y)}`;
+  if (rnd() < 0.3) d += `M${n(x - r * 0.3)},${n(y)}L${n(x + r * 0.25)},${n(y)}`;
+  return d;
 }
 
-function conifer(x: number, y: number, s: number, rot: number): string {
-  const h = 13 * TREE_SCALE * s;
-  const w = 4.6 * TREE_SCALE * s;
-  const cos = Math.cos(rot);
-  const sin = Math.sin(rot);
-  const p = (dx: number, dy: number) => `${n(x + dx * cos - dy * sin)},${n(y + dx * sin + dy * cos)}`;
-  return `M${p(0, -h * 0.62)}L${p(w * 0.7, -h * 0.1)}L${p(w * 0.35, -h * 0.12)}L${p(w, h * 0.32)}` +
-    `L${p(-w, h * 0.32)}L${p(-w * 0.35, -h * 0.12)}L${p(-w * 0.7, -h * 0.1)}Z` +
-    `M${p(0, h * 0.32)}L${p(0, h * 0.5)}`;
+/** A spiky conifer: a narrow spire whose sides step outwards in ragged tiers. */
+function conifer(x: number, y: number, r: number, rnd: () => number): string {
+  const h = r * 2.6;
+  const w = r * 0.75;
+  const top = y - h;
+  const baseY = top + h * 0.85;
+  const tiers = 3 + Math.floor(rnd() * 2);
+  // Right side, top to bottom: each tier juts out, then steps back in under the next.
+  const right: [number, number][] = [];
+  for (let i = 1; i <= tiers; i++) {
+    const t = i / tiers;
+    const ty = top + (baseY - top) * t;
+    right.push([x + w * t, ty]);
+    if (i < tiers) right.push([x + w * t * 0.55, ty - h * 0.02]);
+  }
+  const left = right.map(([px, py]) => [2 * x - px, py] as [number, number]).reverse();
+  const outline = [[x, top] as [number, number], ...right, ...left];
+  return `${outline.map(([px, py], i) => `${i ? 'L' : 'M'}${n(px)},${n(py)}`).join('')}Z` +
+    `M${n(x)},${n(baseY)}L${n(x)},${n(y)}`;
 }
 
-/** Layer 10: compact tree symbols, Poisson-sampled (18 px at full detail) and clipped to their forests. */
+/** Crown radius for a given tree spacing: wide enough that neighbours overlap, as in Mirkwood. */
+const crownRadius = (spacing: number) => Math.max(9, Math.min(18, spacing * 0.8));
+
 export function drawTrees(ctx: RenderContext, layer: SVGGElement, forestPath: string): void {
   const spacing = TREE_SPACING[ctx.detail.vegetation];
   if (!forestPath || spacing === null) return;
   const forestMask = new Mask(ctx.proj.width, ctx.proj.height);
   forestMask.paint([{ d: forestPath, fill: true }]);
 
-  const clipId = ctx.id('forest-clip');
-  const clip = el('clipPath', { id: clipId }, ctx.defs);
-  el('path', { d: forestPath, 'clip-rule': 'nonzero' }, clip);
-  layer.setAttribute('clip-path', `url(#${clipId})`);
-
   const { rng } = ctx.random.fork('trees');
-  const noise = ctx.random.noise;
+  const noise: Noise = ctx.random.noise;
+  const r = crownRadius(spacing);
+  // Trees stand where their base falls inside a forest; whole trees overhang the edge, as in
+  // Tolkien's maps, rather than being clipped to it.
   const points = poissonDisc(ctx.proj.width, ctx.proj.height, spacing, rng, (x, y) =>
-    forestMask.at(x, y) && ctx.proj.inside(x, y, 4) && !ctx.blocked.hitsBox({ x0: x - 6.5, y0: y - 8, x1: x + 6.5, y1: y + 8 }),
+    forestMask.at(x, y) && ctx.proj.inside(x, y, r) &&
+    !ctx.blocked.hitsBox({ x0: x - r * 0.8, y0: y - r * 1.6, x1: x + r * 0.8, y1: y }),
   );
+  // Back to front: each row of trees overlaps the row behind it.
   points.sort((a, b) => a[1] - b[1] || a[0] - b[0]);
 
+  let d = '';
   for (const [x, y] of points) {
-    const v = noise(x * 0.004, y * 0.004);
-    const rot = noise(x * 0.07 + 31, y * 0.07) * 0.14;
-    const scale = 0.85 + (noise(x * 0.09, y * 0.09 + 17) + 1) * 0.15;
-    const d = v > 0.15 ? conifer(x, y, scale, rot) : deciduous(x, y, scale, rot);
+    const rnd = mulberry32(((x * 73856093) ^ (y * 19349663)) >>> 0);
+    const size = r * (0.85 + rnd() * 0.3);
+    // Conifers come in patches, broadleaves elsewhere.
+    d = noise(x * 0.004, y * 0.004) > 0.35 ? conifer(x, y, size, rnd) : broadleaf(x, y, size, rnd);
     el('path', {
       d,
-      fill: '#8f9a73',
+      fill: PALETTE.parchment,
       stroke: PALETTE.ink,
-      'stroke-width': 0.9,
+      'stroke-width': 0.95,
       'stroke-linejoin': 'round',
+      'stroke-linecap': 'round',
     }, layer);
   }
 }

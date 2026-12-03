@@ -7,10 +7,14 @@ import { el, n, resample } from './dom';
 
 const collection = (features: OsmFeature[]): FeatureCollection => ({ type: 'FeatureCollection', features });
 
+/**
+ * Road styles after Tolkien's own maps: major roads as a thin double line (like the Old Forest Road
+ * in Wilderland), minor roads as a single pen line, tracks and paths dotted.
+ */
 const ROAD_STYLE = {
-  major: { ink: 3.0, casing: 7.0, dash: undefined },
-  minor: { ink: 1.8, casing: 4.5, dash: undefined },
-  track: { ink: 1.4, casing: 0, dash: '5 4' },
+  major: { outer: 4.6, inner: 2.2 },
+  minor: { ink: 1.3 },
+  track: { ink: 1.3, dash: '0.1 4.5' },
 } as const;
 
 function lines(f: OsmFeature): Position[][] {
@@ -29,14 +33,16 @@ export function drawRoutes(ctx: RenderContext, layer: SVGGElement): void {
   };
   const line = { fill: 'none', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' };
 
-  // Tracks first, so the cased roads cross over them cleanly.
+  // Dotted tracks first, then single-line roads; double-line major roads cross over both.
   if (paths.track) {
-    el('path', { ...line, d: paths.track, stroke: PALETTE.inkSoft, 'stroke-width': ROAD_STYLE.track.ink, 'stroke-dasharray': ROAD_STYLE.track.dash, 'stroke-linecap': 'butt' }, layer);
+    el('path', { ...line, d: paths.track, stroke: PALETTE.inkSoft, 'stroke-width': ROAD_STYLE.track.ink, 'stroke-dasharray': ROAD_STYLE.track.dash }, layer);
   }
-  for (const cls of ['minor', 'major'] as const) {
-    if (!paths[cls]) continue;
-    el('path', { ...line, d: paths[cls], stroke: PALETTE.parchment, 'stroke-width': ROAD_STYLE[cls].casing }, layer);
-    el('path', { ...line, d: paths[cls], stroke: PALETTE.ink, 'stroke-width': ROAD_STYLE[cls].ink }, layer);
+  if (paths.minor) {
+    el('path', { ...line, d: paths.minor, stroke: PALETTE.ink, 'stroke-width': ROAD_STYLE.minor.ink }, layer);
+  }
+  if (paths.major) {
+    el('path', { ...line, d: paths.major, stroke: PALETTE.ink, 'stroke-width': ROAD_STYLE.major.outer }, layer);
+    el('path', { ...line, d: paths.major, stroke: PALETTE.parchment, 'stroke-width': ROAD_STYLE.major.inner }, layer);
   }
 
   if (ctx.osm.railways.length) {

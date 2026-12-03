@@ -114,3 +114,35 @@ export function simplify(points: Point[], tolerance: number): Point[] {
 export type Box = { x0: number; y0: number; x1: number; y1: number };
 
 export const boxesOverlap = (a: Box, b: Box) => a.x0 < b.x1 && a.x1 > b.x0 && a.y0 < b.y1 && a.y1 > b.y0;
+
+/**
+ * A pen stroke: the polyline is subdivided every `step` px and each point is nudged sideways by
+ * smooth noise (at most `amp` px), so straight geometry wavers like a hand-inked line.
+ */
+export function penLine(
+  points: Point[],
+  noise: (x: number, y: number) => number,
+  amp: number,
+  step = 4,
+): Point[] {
+  if (points.length < 2) return points;
+  const out: Point[] = [];
+  for (let i = 1; i < points.length; i++) {
+    const [ax, ay] = points[i - 1];
+    const [bx, by] = points[i];
+    const len = Math.hypot(bx - ax, by - ay);
+    const nx = len ? -(by - ay) / len : 0;
+    const ny = len ? (bx - ax) / len : 0;
+    const steps = Math.max(1, Math.round(len / step));
+    for (let k = i === 1 ? 0 : 1; k <= steps; k++) {
+      const t = k / steps;
+      const x = ax + (bx - ax) * t;
+      const y = ay + (by - ay) * t;
+      // Ends stay put so joined strokes still meet.
+      const edge = (i === 1 && k === 0) || (i === points.length - 1 && k === steps) ? 0 : 1;
+      const w = noise(x * 0.09, y * 0.09) * amp * edge;
+      out.push([x + nx * w, y + ny * w]);
+    }
+  }
+  return out;
+}

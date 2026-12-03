@@ -66,7 +66,7 @@ export const MAX_LABELS: Record<DetailLevel, number> = { 5: 80, 4: 60, 3: 40, 2:
 export const LABEL_SCALE: Record<DetailLevel, number> = { 5: 1, 4: 1.12, 3: 1.25, 2: 1.42, 1: 1.6 };
 
 /** Poisson spacing for tree symbols in px; null means no trees, only the wash. */
-export const TREE_SPACING: Record<DetailLevel, number | null> = { 5: 24, 4: 31, 3: 42, 2: 60, 1: null };
+export const TREE_SPACING: Record<DetailLevel, number | null> = { 5: 17, 4: 20, 3: 24, 2: 32, 1: null };
 export const showOpenLand = (level: DetailLevel) => level >= 3;
 
 /**

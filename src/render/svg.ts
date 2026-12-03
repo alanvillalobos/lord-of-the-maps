@@ -12,7 +12,7 @@ import { drawParchment } from './parchment';
 import { createRandom } from './random';
 import { drawRoutes } from './routes';
 import { drawSettlements, placeSettlements } from './settlements';
-import { drawRelief, placePeaks, placeRidges } from './relief';
+import { drawRelief, glyphBox, placePeaks, placeRidges } from './relief';
 import { drawForestWash, drawOpenLand, drawTrees } from './vegetation';
 import { drawWaterAreas, drawWaterways, waterMaskPaths } from './water';
 
@@ -74,6 +74,7 @@ function compose(data: MapData, measure: Measure, detail: Detail): { svg: SVGSVG
     defs,
     id: (name) => prefix + name,
     blocked: new Mask(width, height),
+    water: new Mask(width, height),
     relief: new SpacingIndex(),
     measure,
   };
@@ -109,9 +110,19 @@ function compose(data: MapData, measure: Measure, detail: Detail): { svg: SVGSVG
   });
   layers.labels.setAttribute('clip-path', `url(#${frameClip})`);
 
+  // A faint pen tremor on every inked line: smooth noise displaces water, rivers and roads by
+  // about a pixel, so they waver like hand drawing instead of sitting on perfect vector curves.
+  const penId = ctx.id('pen');
+  const pen = el('filter', { id: penId, filterUnits: 'userSpaceOnUse', x: 0, y: 0, width, height }, defs);
+  el('feTurbulence', { type: 'fractalNoise', baseFrequency: 0.03, numOctaves: 2, seed: 7, result: 'tremor' }, pen);
+  el('feDisplacementMap', { in: 'SourceGraphic', in2: 'tremor', scale: 3.2, xChannelSelector: 'R', yChannelSelector: 'G' }, pen);
+  for (const name of ['water', 'waterways', 'routes'] as const) layers[name].setAttribute('filter', `url(#${penId})`);
+
   drawParchment(ctx, layers.parchment);
 
-  ctx.blocked.paint(waterMaskPaths(ctx));
+  const waterPaths = waterMaskPaths(ctx);
+  ctx.blocked.paint(waterPaths);
+  ctx.water.paint(waterPaths);
 
   drawOpenLand(ctx, layers['land-use']);
   const forestPath = drawForestWash(ctx, layers['forest-wash']);
@@ -128,7 +139,8 @@ function compose(data: MapData, measure: Measure, detail: Detail): { svg: SVGSVG
   const labels = placeLabels(ctx, marks, peaks, reserved);
   // On rectangular maps the compass and scale sit over the land; keep symbols out from under them.
   for (const box of reserved) ctx.blocked.addBox(box);
-  const relief = [...peaks.values(), ...placeRidges(ctx)];
+  const relief = [...peaks.values(), ...placeRidges(ctx, peaks)];
+  for (const g of relief) ctx.blocked.addBox(glyphBox(g.kind, g.x, g.y, g.size));
 
   drawRelief(ctx, layers.relief, relief);
   drawTrees(ctx, layers.trees, forestPath);

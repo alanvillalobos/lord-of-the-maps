@@ -3,7 +3,7 @@ import { PALETTE } from '../model';
 import type { OsmFeature } from '../osm';
 import type { Point } from '../projection';
 import type { RenderContext } from './context';
-import { el, length, pointInRing, polyline, resample } from './dom';
+import { el, length, pointInRing, polyline, resample, simplify } from './dom';
 
 export type PolygonRings = Point[][]; // first ring exterior, the rest holes
 
@@ -55,10 +55,22 @@ export function outlinePath(ctx: RenderContext, features: OsmFeature[]): string 
   return d;
 }
 
-/** An irregular line following a shoreline at a distance, on the land side, broken into strokes. */
+/**
+ * Simplify a closed ring. Douglas–Peucker measures against the line from first to last point, which
+ * for a closed ring is a single point, so the ring is simplified as two halves instead.
+ */
+function simplifyRing(ring: Point[], tolerance: number): Point[] {
+  if (ring.length < 8) return ring;
+  const mid = Math.floor(ring.length / 2);
+  return [...simplify(ring.slice(0, mid + 1), tolerance).slice(0, -1), ...simplify(ring.slice(mid), tolerance)];
+}
+
+/** An irregular line following a shoreline at a distance, out in the water, broken into strokes. */
 function rippleLines(ctx: RenderContext, ring: Point[], isHole: boolean, offset: number): Point[][] {
   if (ring.length < 4 || length(ring) < 90) return [];
-  const pts = resample(ring, 5);
+  // Ripples follow the general run of the shore, not every pier and slipway: offsetting a detailed
+  // outline makes the copy cross itself into scribbles. Simplify more for wider ripples.
+  const pts = resample(simplifyRing(ring, Math.max(3, offset * 0.6)), 5);
   const count = pts.length;
   if (count < 6) return [];
 
@@ -69,13 +81,14 @@ function rippleLines(ctx: RenderContext, ring: Point[], isHole: boolean, offset:
     return [-(by - ay) / len, (bx - ax) / len];
   };
 
-  // Majority vote over a few samples: which side of the ring is "away from the water"?
+  // Majority vote over a few samples: which side of the ring is the water? Like the waterlining on
+  // Tolkien's Beleriand map, ripples run parallel to the shore out in the water.
   let votes = 0;
   for (let k = 0; k < 7; k++) {
     const i = Math.floor(((k + 0.5) / 7) * count);
     const [nx, ny] = normalAt(i);
     const inside = pointInRing(pts[i][0] + nx * offset, pts[i][1] + ny * offset, ring);
-    votes += inside === isHole ? 1 : -1;
+    votes += inside !== isHole ? 1 : -1;
   }
   const sign = votes >= 0 ? 1 : -1;
 
@@ -95,7 +108,15 @@ function rippleLines(ctx: RenderContext, ring: Point[], isHole: boolean, offset:
     }
     const [nx, ny] = normalAt(idx);
     const d = (offset + noise(x * 0.04, y * 0.04) * 1.5) * sign;
-    current.push([x + nx * d, y + ny * d]);
+    const px = x + nx * d;
+    const py = y + ny * d;
+    // In narrow water the offset would cross onto the far bank: break the line there instead.
+    if (!ctx.water.at(px, py)) {
+      if (current.length > 2) lines.push(current);
+      current = [];
+      continue;
+    }
+    current.push([px, py]);
   }
   if (current.length > 2) lines.push(current);
   return lines;
