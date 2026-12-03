@@ -1,11 +1,12 @@
 import './styles.css';
-import { DAY_MS, cacheGet, cacheSet, loadFormValues, removeLegacyBundles, saveFormValues } from './cache';
+import { DAY_MS, cacheGet, cacheSet, removeStaleBundles } from './cache';
 import { DETAIL_KEYS, DETAIL_LABELS, LEVEL_NAMES, toLevel } from './detail';
 import { download, exportBaseName, renderPng, serializeSvg } from './export';
 import { geocodeAddress } from './geocode';
-import { computeBounds, mapCacheKey, parseDetail, parseInput, readForm, withDefaults, writeForm } from './input';
+import { computeBounds, mapCacheKey, parseDetail, parseInput, readForm, writeForm } from './input';
 import { type Coordinates, FONT_FAMILY, MapError, type MapData, type MapRequest, type PlaceName, formatCoordinates } from './model';
 import { type RenderStats, renderMap } from './render/svg';
+import { readShareParams, replaceUrl, writeShareParams } from './share';
 import { fetchMapFeatures } from './tiles';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -106,7 +107,6 @@ layerSliders.addEventListener('input', syncDetailLabels);
 
 let redrawTimer: ReturnType<typeof setTimeout> | undefined;
 function scheduleRedraw(): void {
-  void saveFormValues(readForm(form));
   clearTimeout(redrawTimer);
   redrawTimer = setTimeout(() => void redraw(), 250);
 }
@@ -198,7 +198,6 @@ async function generate(): Promise<void> {
   if (busy) return;
   errorBox.hidden = true;
   const values = readForm(form);
-  await saveFormValues(values);
 
   setBusy(true);
   try {
@@ -268,6 +267,14 @@ form.addEventListener('input', (event) => {
 });
 
 // ---------------------------------------------------------------------------------------------
+// Shareable URL: the address bar always holds the current settings. Registered after the
+// listeners above, so it sees the form (and home override) once they have updated it.
+
+const syncUrl = () => replaceUrl(writeShareParams(readForm(form), homeOverride));
+form.addEventListener('input', syncUrl);
+form.addEventListener('change', syncUrl);
+
+// ---------------------------------------------------------------------------------------------
 // Export
 
 async function runExport(kind: 'svg' | 'png'): Promise<void> {
@@ -298,12 +305,18 @@ svgButton.addEventListener('click', () => void runExport('svg'));
 pngButton.addEventListener('click', () => void runExport('png'));
 
 // ---------------------------------------------------------------------------------------------
-// Startup: restore the last form values.
+// Startup: settings come from the URL; a link that names a place draws its map straight away.
 
-void (async () => {
-  writeForm(form, withDefaults(await loadFormValues()));
-  syncVisibility();
-  syncDetailLabels();
-  resetHome();
-  void removeLegacyBundles();
-})();
+const shared = readShareParams(new URLSearchParams(location.search));
+writeForm(form, shared.values);
+syncVisibility();
+syncDetailLabels();
+resetHome();
+if (shared.home !== null) {
+  homeOverride = shared.home;
+  homeBox.checked = shared.home;
+  homeBox.indeterminate = false;
+}
+syncUrl();
+if (shared.hasPlace) void generate();
+void removeStaleBundles();

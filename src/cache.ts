@@ -1,5 +1,5 @@
 import { del, get, keys, set } from 'idb-keyval';
-import { type FormValues, MAP_CACHE_VERSION } from './input';
+import { MAP_CACHE_VERSION } from './input';
 
 type CacheRecord<T> = {
   createdAt: number;
@@ -8,7 +8,6 @@ type CacheRecord<T> = {
 };
 
 export const DAY_MS = 24 * 60 * 60 * 1000;
-const FORM_KEY = 'form:last';
 
 /** Returns a live record's value, deleting it if expired. Storage failures are treated as misses. */
 export async function cacheGet<T>(key: string): Promise<T | undefined> {
@@ -36,29 +35,13 @@ export async function cacheSet<T>(key: string, value: T, ttlMs: number): Promise
   }
 }
 
-/** Remove map bundles cached by older versions, which are never read again. */
-export async function removeLegacyBundles(): Promise<void> {
+/** Remove map bundles cached under another `MAP_CACHE_VERSION`, which are never read again. */
+export async function removeStaleBundles(): Promise<void> {
   try {
     for (const key of await keys()) {
       if (typeof key === 'string' && key.startsWith('map:') && !key.startsWith(`map:${MAP_CACHE_VERSION}:`)) await del(key);
     }
   } catch {
     // Ignore: this only frees space.
-  }
-}
-
-export async function saveFormValues(values: FormValues): Promise<void> {
-  try {
-    await set(FORM_KEY, values);
-  } catch {
-    // Ignore: remembering the form is a convenience.
-  }
-}
-
-export async function loadFormValues(): Promise<FormValues | undefined> {
-  try {
-    return await get<FormValues>(FORM_KEY);
-  } catch {
-    return undefined;
   }
 }

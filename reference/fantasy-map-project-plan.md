@@ -49,7 +49,7 @@ The page contains:
 
 Address lookup happens only when the user submits the form. There is no autocomplete. Coordinate input bypasses Nominatim completely.
 
-The application stores the most recent form values and completed data bundle in IndexedDB. Repeating the same request reuses the cached bundle.
+The form's values live in the page URL's query string, updated as the user edits them, so a copied link reproduces the same map; opening a link that names a location draws it straight away. The form values are not stored anywhere else. Completed data bundles are cached in IndexedDB, so repeating the same request reuses the cached bundle.
 
 ## 4. System flow
 

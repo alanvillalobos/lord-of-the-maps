@@ -50,6 +50,18 @@ Detail only filters what is drawn. The cached data is always complete, so moving
 
 All procedural choices (ink jitter, symbol placement, tree rotation) use a seed derived from the rounded centre and radius, so the same request always produces the same map.
 
+## Sharing
+
+The address bar always holds the current settings, so copying it shares the map. A link that names a place draws it as soon as it opens. Only settings that differ from the defaults are written (`src/share.ts`):
+
+| Parameter | Meaning |
+|---|---|
+| `address`, or `lat` and `lon` | the location |
+| `shape=rect`, `width`, `height` | a rectangular map, in miles; otherwise a circle of `radius` miles |
+| `detail` | one digit for every layer, or six in the order roads, water, mountains, forests, settlements, names |
+| `winter=1`, `arrows=0` | winter vegetation on; arrows to nearby towns off |
+| `home=1` or `home=0` | the home mark, only when it was ticked or cleared by hand |
+
 ## Drawing style
 
 The look follows J.R.R. Tolkien's own maps, especially *Wilderland* (1937) and his Beleriand map (see [reference/](reference/)). No artwork is copied: every symbol is drawn procedurally.
@@ -82,7 +94,7 @@ The look follows J.R.R. Tolkien's own maps, especially *Wilderland* (1937) and h
 
 **Mountains.** Mountains come from OSM itself, not elevation data. Every mapped peak gets a glyph sized by its recorded height relative to the map's other peaks. The lowest third become hills. Summits near the map's edge are drawn smaller so they fit inside the rim, and a summit too close to the rim even for that is left unnamed, so no name stands beside empty ground. Named ridges and arêtes get a chain of glyphs. Peaks are placed before labels, so each summit's name sits beside its own mountain.
 
-**Address lookup** still uses Nominatim.
+**Address lookup** uses Nominatim.
 
 **Usage terms.** OSM US is free for low-volume, non-commercial use, and revenue-generating use needs its written permission. OpenFreeMap allows commercial use.
 
@@ -95,7 +107,7 @@ The look follows J.R.R. Tolkien's own maps, especially *Wilderland* (1937) and h
 - **Hand-drawn style** instead of the plan's tan-faced mountain triangles and cased roads (see *Drawing style*). Trees are not clipped to their forest.
 - **Fonts.** The plan bundles WOFF2 files only, but resvg can't read WOFF2. TTF copies are bundled for the PNG renderer, and the WOFF2 files are used for the page and for embedding in exported SVGs.
 - **Rectangular maps** use the same pipeline with a rectangular bounding box, clip and neatline. The canvas keeps its longest side at 2048 px, and PNG export scales the longest side to 4096 px.
-- **Cache keys** are `map:v4:{circle|rect}:{seed}` (`MAP_CACHE_VERSION` in `src/input.ts`). Bundles cached under older versions are deleted on startup.
+- **Cache keys** are `map:{version}:{circle|rect}:{seed}` (`MAP_CACHE_VERSION` in `src/input.ts`). Bundles cached under another version are deleted on startup.
 - **Thin water in blue only.** Water areas averaging under 3 px wide (ditches, drains, narrow channels) are drawn in water blue without the ink outline or ripples, which would turn them into black squiggles.
 - **Streams don't block symbols.** Mountains and trees avoid rivers, canals, lakes and sea, but not streams.
 - **Miles.** Inputs, the title, the scale bar, neatline graduations and export filenames use miles. The limits stay within the plan's metric caps: 15 mi ≈ 24.1 km radius.

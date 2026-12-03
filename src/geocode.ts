@@ -18,8 +18,7 @@ const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 export async function geocodeAddress(address: string): Promise<GeocodeResult> {
   const key = `geocode:${normalizeAddress(address)}`;
   const cached = await cacheGet<GeocodeResult>(key);
-  // Results cached before `place` existed are looked up again.
-  if (cached && cached.place !== undefined) return cached;
+  if (cached) return cached;
 
   const wait = lastRequestAt + MIN_INTERVAL_MS - Date.now();
   if (wait > 0) await sleep(wait);

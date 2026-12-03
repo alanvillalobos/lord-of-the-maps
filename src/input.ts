@@ -52,11 +52,6 @@ export const DEFAULT_FORM: FormValues = {
   signposts: true,
 };
 
-/** Fill in fields that older saved form values do not have. */
-export function withDefaults(saved: Partial<FormValues> | undefined): FormValues {
-  return { ...DEFAULT_FORM, ...saved, detail: { ...DEFAULT_FORM.detail, ...saved?.detail } };
-}
-
 function field(form: HTMLFormElement, name: string): HTMLInputElement {
   const input = form.elements.namedItem(name);
   if (!(input instanceof HTMLInputElement)) throw new Error(`Missing form field ${name}`);
@@ -177,12 +172,7 @@ export function seedString(centre: Coordinates, shape: MapShape): string {
     : `${at}:${shape.widthKm.toFixed(2)}x${shape.heightKm.toFixed(2)}`;
 }
 
-/**
- * Bump when the cached feature data changes shape, so stale bundles are refetched.
- * v2: vector tiles. v3: no ramps, divided roads collapsed to one line.
- * v5: divided streets no longer chained into out-and-back loops. v6: frontage roads drawn again.
- * v7: towns and cities beyond the map's edge (tagged `beyond`), for signpost arrows.
- */
+/** Bump when the cached feature data changes shape, so stale bundles are refetched. */
 export const MAP_CACHE_VERSION = 'v7';
 
 export function mapCacheKey(centre: Coordinates, shape: MapShape): string {

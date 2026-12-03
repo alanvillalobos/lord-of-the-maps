@@ -66,10 +66,6 @@ function titleLines(ctx: RenderContext, places: Place[]): { title: string; subti
   const { request } = ctx.data;
   const extent = describeShape(request.shape);
   const place = request.place;
-  if (!place) {
-    // Requests made before names were structured: the first part of the geocoder's name.
-    return { title: request.displayName.split(',')[0].trim(), subtitle: [extent] };
-  }
   switch (place.kind) {
     case 'coordinates': {
       const settlement = namingSettlement(ctx, places);
