@@ -68,6 +68,9 @@ const sampleMap: MapData = {
       map.point({ place: 'town', name: 'Fordham', population: '94' }, [48, 61]),
       map.point({ place: 'village', name: 'Tarn End', population: '87' }, [87, 69]),
       map.point({ place: 'hamlet', name: 'Little Ash', population: '82' }, [50, 50]),
+      // Off the map and grander than Alderwick, so the sample shows signpost arrows to them.
+      map.point({ place: 'city', name: 'Kingsbridge', population: '120', beyond: 'yes' }, [140, 5]),
+      map.point({ place: 'city', name: 'Porthaven', population: '110', beyond: 'yes' }, [40, 135]),
     ],
   },
 };

@@ -21,13 +21,21 @@ function layout(ctx: RenderContext) {
   };
 }
 
-/** Areas that labels and symbols leave free for the compass and scale bar. */
+/** The credit line along the bottom margin, shrunk to fit narrow maps; it must stay legible in full. */
+function attributionLayout(ctx: RenderContext) {
+  const size = Math.min(16, (16 * (ctx.proj.width - 120)) / ctx.measure(ATTRIBUTION, 16));
+  return { size, y: ctx.proj.height - 38, width: ctx.measure(ATTRIBUTION, size) };
+}
+
+/** Areas that labels, symbols and signposts leave free for the compass, scale bar and credits. */
 export function decorationBoxes(ctx: RenderContext): Box[] {
   const { compass, scale } = layout(ctx);
   const { width: W, height: H } = ctx.proj;
+  const credit = attributionLayout(ctx);
   return [
     { x0: compass.cx - compass.R - 16, y0: compass.cy - compass.R - 52, x1: W, y1: H },
     { x0: 0, y0: scale.y - 60, x1: scale.x0 + scale.total + 50, y1: H },
+    { x0: (W - credit.width) / 2 - 10, y0: credit.y - credit.size - 6, x1: (W + credit.width) / 2 + 10, y1: H },
   ];
 }
 
@@ -311,12 +319,11 @@ export function drawDecorations(ctx: RenderContext, layer: SVGGElement, title: T
   drawScaleBar(ctx, layer);
   drawCompass(ctx, layer);
   drawTitle(ctx, layer, title);
-  // Shrink the credit line to fit narrow maps; it must stay legible in full.
-  const attributionSize = Math.min(16, (16 * (ctx.proj.width - 120)) / ctx.measure(ATTRIBUTION, 16));
+  const credit = attributionLayout(ctx);
   const attribution = el('text', {
     x: n(ctx.proj.width / 2),
-    y: ctx.proj.height - 38,
-    'font-size': n(attributionSize),
+    y: credit.y,
+    'font-size': n(credit.size),
     'text-anchor': 'middle',
     fill: PALETTE.inkSoft,
   }, layer);

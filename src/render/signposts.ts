@@ -11,10 +11,14 @@ import { type Box, boxesOverlap, el, n, polyline } from './dom';
 export type Signpost = {
   name: string;
   miles: number;
-  /** Outer end of the arrow (the head), and the unit direction it points. */
+  /** Outer end of the arrow (the head, past the edge), and the unit direction it points. */
   tip: Point;
   dir: Point;
   length: number;
+  /** Width of the words, centred on the shaft inside the map. */
+  textSpan: number;
+  /** How far the head reaches past the edge (negative: it stops short of it). */
+  overshoot: number;
   boxes: Box[];
 };
 
@@ -23,7 +27,9 @@ const MAX_SIGNPOSTS = 4;
 const MIN_SEPARATION = (50 * Math.PI) / 180;
 const NAME_SIZE = 22;
 const DIST_SIZE = 18;
-/** Gap between the rim and the arrowhead. */
+/** How far the arrowhead reaches out past the map's edge, as if leaving the map. */
+const OVERSHOOT = 34;
+/** Clear shaft between the words and the edge. */
 const RIM_GAP = 16;
 
 const label = (s: Pick<Signpost, 'name' | 'miles'>) => ({
@@ -73,7 +79,8 @@ function candidates(ctx: RenderContext, onMap: Place[]): (Place & { km: number; 
 
 /**
  * Choose and lay out signposts clear of `reserved` (title, compass, scale bar, home). Each is
- * placed on the line toward its place; if that spot is taken it slides sideways a little.
+ * placed on the line toward its place, its head crossing the edge; if that spot is taken it
+ * slides sideways along the edge.
  */
 export function placeSignposts(ctx: RenderContext, onMap: Place[], reserved: Box[]): Signpost[] {
   const placed: Signpost[] = [];
@@ -86,14 +93,17 @@ export function placeSignposts(ctx: RenderContext, onMap: Place[], reserved: Box
     const side: Point = [-dir[1], dir[0]];
     const text = label({ name: c.name, miles: c.km / KM_PER_MILE });
     const textWidth = ctx.measure(text.name, NAME_SIZE, false, 0.5) + 10 + ctx.measure(text.dist, DIST_SIZE, true);
-    const length = textWidth + 50;
-    // Slide sideways first; if the whole stretch of edge is taken (say by the compass), step inward.
-    const spots = [0, 100, 200, 300].flatMap((back) => [0, 40, -40, 80, -80, 120, -120].map((shift) => ({ back, shift })));
-    for (const { back, shift } of spots) {
+    const textSpan = textWidth + 50;
+    // Head across the edge if there is room anywhere along it; failing that (the credit line
+    // spans most of the bottom margin), stop just inside the edge rather than leave it out.
+    const spots = [OVERSHOOT, -10].flatMap((overshoot) =>
+      Array.from({ length: 15 }, (_, k) => ({ overshoot, shift: (k % 2 ? 1 : -1) * Math.ceil(k / 2) * 40 })));
+    for (const { overshoot, shift } of spots) {
+      const length = textSpan + RIM_GAP + overshoot;
       const from: Point = [cx + side[0] * shift, cy + side[1] * shift];
-      const reach = toEdge(ctx, from, dir) - RIM_GAP - back;
-      if (!Number.isFinite(reach) || reach < length + 40) continue;
-      const tip: Point = [from[0] + dir[0] * reach, from[1] + dir[1] * reach];
+      const reach = toEdge(ctx, from, dir);
+      if (!Number.isFinite(reach) || reach < textSpan + RIM_GAP + 40) continue;
+      const tip: Point = [from[0] + dir[0] * (reach + overshoot), from[1] + dir[1] * (reach + overshoot)];
       // Boxes along the shaft, covering the arrow and the words above it.
       const boxes: Box[] = [];
       for (let d = 0; d <= length; d += 18) {
@@ -102,7 +112,7 @@ export function placeSignposts(ctx: RenderContext, onMap: Place[], reserved: Box
         boxes.push({ x0: x - 16, y0: y - 16, x1: x + 16, y1: y + 16 });
       }
       if (boxes.some((b) => reserved.some((r) => boxesOverlap(b, r)) || placed.some((p) => p.boxes.some((q) => boxesOverlap(b, q))))) continue;
-      placed.push({ name: c.name, miles: c.km / KM_PER_MILE, tip, dir, length, boxes });
+      placed.push({ name: c.name, miles: c.km / KM_PER_MILE, tip, dir, length, textSpan, overshoot, boxes });
       angles.push(c.angle);
       break;
     }
@@ -119,20 +129,21 @@ export function drawSignposts(layer: SVGGElement, signposts: Signpost[]): void {
     const g = el('g', {}, layer);
     const ink = { stroke: PALETTE.ink, 'stroke-linecap': 'round', 'stroke-linejoin': 'round', fill: 'none' } as const;
     el('path', { d: polyline([tail, [tx - dx * 6, ty - dy * 6]]), 'stroke-width': 1.6, ...ink }, g);
-    // Barbed head, and a small fletching at the tail.
+    // Barbed head, and fletching at the tail: feathers sweeping back from the shaft.
     const head = 16;
     const barb = (along: number, across: number): Point => [tx - dx * along - dy * across, ty - dy * along + dx * across];
     el('path', { d: polyline([barb(head, -7), [tx, ty], barb(head, 7), barb(head * 0.7, 0)], true), fill: PALETTE.ink, stroke: PALETTE.ink, 'stroke-width': 1, 'stroke-linejoin': 'round' }, g);
     for (const k of [0, 7]) {
-      const at = (across: number): Point => [tail[0] + dx * (k + 8) - dy * across, tail[1] + dy * (k + 8) + dx * across];
-      el('path', { d: polyline([at(-6), [tail[0] + dx * k, tail[1] + dy * k], at(6)]), 'stroke-width': 1.2, ...ink }, g);
+      const back = (across: number): Point => [tail[0] + dx * k - dy * across, tail[1] + dy * k + dx * across];
+      el('path', { d: polyline([back(-6), [tail[0] + dx * (k + 8), tail[1] + dy * (k + 8)], back(6)]), 'stroke-width': 1.2, ...ink }, g);
     }
 
     // Text sits along the shaft, upright: on arrows pointing left it is turned the other way.
     let angle = (Math.atan2(dy, dx) * 180) / Math.PI;
     const flip = dx < 0;
     if (flip) angle += 180;
-    const mid: Point = [(tail[0] + tx) / 2, (ty + tail[1]) / 2];
+    const inset = s.overshoot + RIM_GAP + s.textSpan / 2;
+    const mid: Point = [tx - dx * inset, ty - dy * inset];
     const text = el('text', {
       x: n(mid[0]),
       y: n(mid[1] - 8),
