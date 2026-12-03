@@ -3,10 +3,11 @@ import { TREE_SPACING } from '../detail';
 import { PALETTE } from '../model';
 import type { OpenLandKind, OsmFeature } from '../osm';
 import type { RenderContext } from './context';
-import { el, n, smoothPath } from './dom';
+import { el, n, polyline, smoothPath } from './dom';
 import { Mask } from './mask';
 import { mulberry32 } from './random';
 import type { ReliefGlyph } from './relief';
+import { type PolygonRings, outlineRuns, projectPolygons } from './water';
 
 const collection = (features: OsmFeature[]): FeatureCollection => ({ type: 'FeatureCollection', features });
 
@@ -95,24 +96,6 @@ function fruitTree(x: number, y: number, rnd: Rnd): string {
   return loop(rnd, x + (rnd() - 0.5) * 0.6, y - trunk - r, r) + stroke(rnd, x, y - trunk, x + (rnd() - 0.5) * 0.6, y, 0.1);
 }
 
-/** Farmland: a few parallel furrows at the field's angle, each a little different in length. */
-function furrows(x: number, y: number, rnd: Rnd, angle: number): string {
-  const lines = 3 + Math.floor(rnd() * 2);
-  const a = angle + (rnd() - 0.5) * 0.12;
-  const ux = Math.cos(a);
-  const uy = Math.sin(a);
-  const gap = between(rnd, 2.6, 3.4);
-  let d = '';
-  for (let i = 0; i < lines; i++) {
-    const off = (i - (lines - 1) / 2) * gap;
-    const px = x - uy * off + ux * (rnd() - 0.5) * 3;
-    const py = y + ux * off + uy * (rnd() - 0.5) * 3;
-    const half = between(rnd, 6, 10);
-    d += stroke(rnd, px - ux * half, py - uy * half, px + ux * half, py + uy * half, 0.06);
-  }
-  return d;
-}
-
 /** Wetland: a dash or two of standing water with a few reeds rising from it. */
 function marsh(x: number, y: number, rnd: Rnd): string {
   const w = between(rnd, 7, 11);
@@ -137,16 +120,15 @@ type MarkSpec = {
   spacing: number;
   rows?: boolean;
   width: number;
-  draw: (x: number, y: number, rnd: Rnd, angle: number) => string;
+  draw: (x: number, y: number, rnd: Rnd) => string;
 };
 
-/** Hand-drawn marks for each kind of open land, scattered so no grid shows. */
-const MARKS: Record<OpenLandKind, MarkSpec> = {
+/** Hand-drawn marks for each kind of open land, scattered so no grid shows. Farmland is ploughed instead. */
+const MARKS: Record<Exclude<OpenLandKind, 'farmland'>, MarkSpec> = {
   meadow: { spacing: 24, width: 1, draw: grassTuft },
   heath: { spacing: 20, width: 1, draw: heather },
   scrub: { spacing: 24, width: 1, draw: bushes },
   orchard: { spacing: 15, rows: true, width: 1, draw: fruitTree },
-  farmland: { spacing: 30, width: 0.9, draw: furrows },
   wetland: { spacing: 28, width: 1, draw: marsh },
 };
 
@@ -156,10 +138,15 @@ const PRESSURE = [0.8, 1, 1.2];
 /** Layer 3: open land, marked with faint hand-drawn symbols so terrain and labels dominate. */
 export function drawOpenLand(ctx: RenderContext, layer: SVGGElement): void {
   layer.setAttribute('opacity', '0.32');
+  fieldCount = 0;
   const { width, height } = ctx.proj;
   const noise: Noise = ctx.random.noise;
   for (const [kind, features] of Object.entries(ctx.osm.openLand) as [OpenLandKind, OsmFeature[]][]) {
     if (!features.length) continue;
+    if (kind === 'farmland') {
+      drawFields(ctx, layer, features);
+      continue;
+    }
     const spec = MARKS[kind];
     const { rng } = ctx.random.fork(`open-${kind}`);
     const mask = new Mask(width, height);
@@ -189,9 +176,7 @@ export function drawOpenLand(ctx: RenderContext, layer: SVGGElement): void {
     const paths = PRESSURE.map(() => '');
     for (const [x, y] of points) {
       const rnd = mulberry32(((x * 73856093) ^ (y * 19349663) ^ kind.length) >>> 0);
-      // Furrows share a direction across a stretch of fields, turning only slowly across the map.
-      const angle = 0.5 + noise(x * 0.0007 + 31, y * 0.0007 - 17) * 1.1;
-      paths[Math.floor(rnd() * PRESSURE.length)] += spec.draw(x, y, rnd, angle);
+      paths[Math.floor(rnd() * PRESSURE.length)] += spec.draw(x, y, rnd);
     }
     paths.forEach((d, i) => {
       if (!d) return;
@@ -206,6 +191,160 @@ export function drawOpenLand(ctx: RenderContext, layer: SVGGElement): void {
     });
   }
 }
+
+/**
+ * Group farmland pieces into whole fields. Vector tiles cut a field at every tile edge, so pieces
+ * that meet along a cut (and the parts of one multipolygon) are rejoined, and each field is ploughed
+ * in one direction.
+ */
+function fieldGroups(ctx: RenderContext, features: OsmFeature[]): PolygonRings[][] {
+  const pieces: PolygonRings[] = [];
+  const featureOf: number[] = [];
+  features.forEach((f, fi) => {
+    for (const rings of projectPolygons(ctx, f.geometry)) {
+      pieces.push(rings);
+      featureOf.push(fi);
+    }
+  });
+  const parent = pieces.map((_, i) => i);
+  const find = (i: number): number => {
+    while (parent[i] !== i) i = parent[i] = parent[parent[i]];
+    return i;
+  };
+  const union = (a: number, b: number) => {
+    parent[find(a)] = find(b);
+  };
+  const firstOfFeature = new Map<number, number>();
+  featureOf.forEach((fi, i) => {
+    const first = firstOfFeature.get(fi);
+    if (first === undefined) firstOfFeature.set(fi, i);
+    else union(first, i);
+  });
+
+  // Sample every tile-cut segment; pieces on either side of a cut share the same samples.
+  const owner = new Map<string, number>();
+  const { onTileEdge } = ctx.proj;
+  pieces.forEach((rings, i) => {
+    for (const ring of rings) {
+      for (let k = 1; k < ring.length; k++) {
+        const [ax, ay] = ring[k - 1];
+        const [bx, by] = ring[k];
+        if (!onTileEdge(ax, ay) || !onTileEdge(bx, by)) continue;
+        const vertical = Math.abs(ax - bx) < 0.6;
+        if (!vertical && Math.abs(ay - by) >= 0.6) continue;
+        const steps = Math.max(1, Math.floor(Math.hypot(bx - ax, by - ay) / 3));
+        for (let s = 0; s <= steps; s++) {
+          const x = ax + ((bx - ax) * s) / steps;
+          const y = ay + ((by - ay) * s) / steps;
+          const across = Math.round(vertical ? x : y);
+          const along = Math.round((vertical ? y : x) / 3);
+          for (let d = -1; d <= 1; d++) {
+            const other = owner.get(`${vertical ? 'v' : 'h'}${across + d}:${along}`);
+            if (other !== undefined) union(other, i);
+          }
+          owner.set(`${vertical ? 'v' : 'h'}${across}:${along}`, i);
+        }
+      }
+    }
+  });
+
+  const groups = new Map<number, PolygonRings[]>();
+  pieces.forEach((rings, i) => {
+    const root = find(i);
+    groups.set(root, [...(groups.get(root) ?? []), rings]);
+  });
+  return [...groups.values()];
+}
+
+/**
+ * Farmland: every field filled edge to edge with hand-drawn furrows, each field ploughed in its own
+ * direction. A narrow unploughed margin along each field's real edges keeps neighbouring fields
+ * apart even when their furrows happen to run the same way.
+ */
+function drawFields(ctx: RenderContext, layer: SVGGElement, features: OsmFeature[]): void {
+  const { width, height } = ctx.proj;
+  const group = el('g', {}, layer);
+  let outlines = '';
+
+  for (const field of fieldGroups(ctx, features)) {
+    let x0 = Infinity;
+    let y0 = Infinity;
+    let x1 = -Infinity;
+    let y1 = -Infinity;
+    let d = '';
+    for (const rings of field) {
+      for (const ring of rings) {
+        d += polyline(ring, true);
+        for (const run of outlineRuns(ctx, ring)) outlines += polyline(run);
+        for (const [x, y] of ring) {
+          x0 = Math.min(x0, x);
+          y0 = Math.min(y0, y);
+          x1 = Math.max(x1, x);
+          y1 = Math.max(y1, y);
+        }
+      }
+    }
+    x0 = Math.max(x0, 0);
+    y0 = Math.max(y0, 0);
+    x1 = Math.min(x1, width);
+    y1 = Math.min(y1, height);
+    if (x1 - x0 < 2 || y1 - y0 < 2) continue;
+
+    // Each field gets its own direction, furrow spacing and pen weight, seeded by where it lies.
+    const rnd = mulberry32(((Math.round(x0) * 73856093) ^ (Math.round(y0) * 19349663) ^ 0x51ed) >>> 0);
+    const angle = rnd() * Math.PI;
+    const gap = between(rnd, 4.2, 5.8);
+    const ux = Math.cos(angle);
+    const uy = Math.sin(angle);
+    const cx = (x0 + x1) / 2;
+    const cy = (y0 + y1) / 2;
+    const reach = Math.hypot(x1 - x0, y1 - y0) / 2 + 4;
+
+    let furrows = '';
+    for (let off = -reach; off <= reach; off += gap) {
+      const o = off + (rnd() - 0.5) * gap * 0.25;
+      const px = cx - uy * o;
+      const py = cy + ux * o;
+      // Furrows only inside the field's box; the clip trims them to its outline.
+      const line: [number, number][] = [];
+      const step = 16;
+      for (let t = -reach; t <= reach + step / 2; t += step) {
+        const x = px + ux * t;
+        const y = py + uy * t;
+        if (x < x0 - step || x > x1 + step || y < y0 - step || y > y1 + step) {
+          if (line.length > 1) break;
+          line.length = 0;
+          continue;
+        }
+        const wobble = (rnd() - 0.5) * 0.9;
+        line.push([x - uy * wobble, y + ux * wobble]);
+      }
+      if (line.length > 1) furrows += smoothPath(line);
+    }
+    if (!furrows) continue;
+
+    const clipId = ctx.id(`field-${fieldCount++}`);
+    el('path', { d, 'clip-rule': 'evenodd' }, el('clipPath', { id: clipId }, ctx.defs));
+    el('path', {
+      d: furrows,
+      fill: 'none',
+      stroke: PALETTE.ink,
+      'stroke-width': n(between(rnd, 0.65, 0.95)),
+      'stroke-linecap': 'round',
+      'clip-path': `url(#${clipId})`,
+    }, group);
+  }
+
+  if (!outlines) return;
+  // The margin: a mask that hides furrows along every real field edge (tile cuts excluded).
+  const maskId = ctx.id('field-margins');
+  const mask = el('mask', { id: maskId, maskUnits: 'userSpaceOnUse', x: 0, y: 0, width, height }, ctx.defs);
+  el('rect', { x: 0, y: 0, width, height, fill: '#fff' }, mask);
+  el('path', { d: outlines, fill: 'none', stroke: '#000', 'stroke-width': 3.2, 'stroke-linejoin': 'round' }, mask);
+  group.setAttribute('mask', `url(#${maskId})`);
+}
+
+let fieldCount = 0;
 
 /** Layer 4: the muted green wash beneath forest symbols. */
 export function drawForestWash(ctx: RenderContext, layer: SVGGElement): string {
