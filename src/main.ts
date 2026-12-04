@@ -91,10 +91,8 @@ for (const key of DETAIL_KEYS) {
   row.className = 'slider';
   row.innerHTML = `
     <label for="detail-${key}">${label}</label>
-    <input id="detail-${key}" name="detail-${key}" type="range" min="1" max="${stops.length}" step="1"
-      aria-describedby="detail-${key}-tip" />
-    <output for="detail-${key}"></output>
-    <span id="detail-${key}-tip" class="tip" role="tooltip"></span>`;
+    <input id="detail-${key}" name="detail-${key}" type="range" min="1" max="${stops.length}" step="1" />
+    <output for="detail-${key}"></output>`;
   layerSliders.appendChild(row);
 }
 const sliderFor = (key: string) => form.elements.namedItem(`detail-${key}`) as HTMLInputElement;
@@ -108,17 +106,12 @@ for (const preset of Object.keys(PRESET_NAMES) as Preset[]) {
   presetButtons.appendChild(button);
 }
 
-/** Refresh each slider's stop name and tooltip, and mark the preset the sliders match, if any. */
+/** Refresh each slider's stop name, and mark the preset the sliders match, if any. */
 function syncDetailLabels(): void {
   for (const key of DETAIL_KEYS) {
     const input = sliderFor(key);
-    const stops = LAYERS[key].stops;
-    const stop = toStop(key, input.value);
-    const { name, tip } = stops[stop - 1];
-    const row = input.parentElement!;
-    row.querySelector('output')!.value = name;
-    row.querySelector('.tip')!.textContent = tip;
-    row.style.setProperty('--pos', String(stops.length > 1 ? (stop - 1) / (stops.length - 1) : 0));
+    const name = LAYERS[key].stops[toStop(key, input.value) - 1];
+    (input.nextElementSibling as HTMLOutputElement).value = name;
     input.setAttribute('aria-valuetext', name);
   }
   for (const button of presetButtons.querySelectorAll<HTMLButtonElement>('button')) {

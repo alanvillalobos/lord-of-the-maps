@@ -111,7 +111,6 @@ label {
 }
 
 .slider {
-  position: relative;
   display: grid;
   grid-template-columns: 1fr auto;
   column-gap: 10px;
@@ -132,33 +131,6 @@ label {
   font-style: italic;
   color: var(--ink-soft);
   text-align: right;
-}
-
-/* The stop's description, over the thumb while the slider is hovered, focused or dragged. --pos runs
-   0–1 along the track; the bubble shifts by the same share of its own width, so it stays inside. */
-.slider .tip {
-  position: absolute;
-  top: 100%;
-  left: calc(8px + var(--pos, 0) * (100% - 16px));
-  z-index: 2;
-  margin-top: 2px;
-  padding: 3px 8px;
-  font-size: 0.9rem;
-  font-style: italic;
-  white-space: nowrap;
-  color: var(--parchment);
-  background: var(--ink);
-  border-radius: 2px;
-  transform: translateX(calc(var(--pos, 0) * -100%));
-  pointer-events: none;
-  opacity: 0;
-  transition: opacity 0.12s;
-}
-
-.slider:hover .tip,
-.slider input:focus-visible ~ .tip,
-.slider input:active ~ .tip {
-  opacity: 1;
 }
 
 /* Read by screen readers, not shown: the presets row names the group on screen. */

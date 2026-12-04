@@ -16,7 +16,7 @@ Everything happens in your browser. There's nothing to install, no account and n
 2. Choose a **circle** (0.5–15 miles in radius) or a **rectangle** (1–30 miles a side).
 3. Press **Create map**. The first draw downloads the map data and can take a few seconds.
 4. Adjust as you like. These redraw the map straight away, without downloading again:
-   - **Detail** has a slider for each of roads, water, mountains, forests & fields, settlements and names, plus a **Railways** checkbox. Hover over a slider to see what its setting draws. **Sparse**, **Standard** and **Full** set them all at once.
+   - **Detail** has a slider for each of roads, water, mountains, forests & fields, settlements and names, plus a **Railways** checkbox. **Sparse**, **Standard** and **Full** set them all at once.
    - **Mark home on the map** adds or removes the burrow-home.
    - **Winter vegetation** draws the trees bare, except the pines.
    - **Arrows to nearby towns and cities** adds signposts at the edge pointing to places beyond the map.

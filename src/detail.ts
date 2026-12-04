@@ -10,62 +10,39 @@ export const DETAIL_KEYS = ['roads', 'water', 'mountains', 'forests', 'settlemen
 export type DetailKey = (typeof DETAIL_KEYS)[number];
 export type Detail = Record<DetailKey, number> & { railways: boolean };
 
-export type Stop = { name: string; tip: string };
-export type Layer = { label: string; stops: Stop[]; standard: number };
+/** `stops` are the names shown beside the slider, left to right. */
+export type Layer = { label: string; stops: string[]; standard: number };
 
 export const LAYERS: Record<DetailKey, Layer> = {
   roads: {
     label: 'Roads',
     standard: 2,
-    stops: [
-      { name: 'Main', tip: 'Highways and main roads.' },
-      { name: 'Local', tip: 'Plus local roads.' },
-      { name: 'All', tip: 'Plus streets, tracks and paths.' },
-    ],
+    stops: ['Main', 'Local', 'All'],
   },
   water: {
     label: 'Water',
     standard: 1,
-    stops: [
-      { name: 'Rivers & lakes', tip: 'Rivers, lakes and canals.' },
-      { name: '+ Streams', tip: 'Plus every stream.' },
-    ],
+    stops: ['Rivers & lakes', '+ Streams'],
   },
   mountains: {
     label: 'Mountains',
     standard: 2,
-    stops: [
-      { name: 'Few', tip: 'Only the highest peaks.' },
-      { name: 'Ranges', tip: 'Mountain ranges.' },
-      { name: 'Many', tip: 'Every peak.' },
-    ],
+    stops: ['Few', 'Ranges', 'Many'],
   },
   forests: {
     label: 'Forests & fields',
     standard: 3,
-    stops: [
-      { name: 'Tint', tip: 'Forests as a green tint.' },
-      { name: 'Woods', tip: 'Trees drawn.' },
-      { name: 'Woods & fields', tip: 'Plus fields and meadows.' },
-    ],
+    stops: ['Tint', 'Woods', 'Woods & fields'],
   },
   settlements: {
     label: 'Settlements',
     standard: 2,
-    stops: [
-      { name: 'Towns', tip: 'Cities and towns.' },
-      { name: 'Villages', tip: 'Plus villages and hamlets.' },
-      { name: 'All', tip: 'Plus suburbs and neighbourhoods.' },
-    ],
+    stops: ['Towns', 'Villages', 'All'],
   },
   names: {
     label: 'Names',
     standard: 2,
-    stops: [
-      { name: 'Few', tip: 'Few names, large.' },
-      { name: 'Some', tip: 'A balance.' },
-      { name: 'Many', tip: 'Many names, small.' },
-    ],
+    stops: ['Few', 'Some', 'Many'],
   },
 };
 
