@@ -34,7 +34,7 @@ const REACH: Record<LandmarkKind, { half: number; up: number; down: number }> = 
   hall: { half: 1.0, up: 1.0, down: 0.7 },
   inn: { half: 1.1, up: 0.9, down: 0.7 },
   school: { half: 0.95, up: 0.95, down: 0.7 },
-  steeple: { half: 0.45, up: 1.3, down: 0.85 },
+  steeple: { half: 1.05, up: 1.3, down: 0.7 },
   barrows: { half: 1.15, up: 0.6, down: 0.6 },
 };
 
@@ -259,16 +259,38 @@ function inn(pen: Pen, x: number, y: number, r: number): void {
   ground(pen, x - r * 0.9, x + r * 1.1, base);
 }
 
-/** A steeple: a square tower with an open belfry under a tall spire. */
+/**
+ * A steeple: a church seen side-on, a long nave with arched windows and, at its west end, a square
+ * tower with paired belfry openings under a tall spire. (A lone tower would read as a watchtower.)
+ */
 function steeple(pen: Pen, x: number, y: number, r: number): void {
-  const base = y + r * 0.75;
-  const hw = r * 0.25;
+  const base = y + r * 0.65;
+  const side = pen.rnd() < 0.5 ? -1 : 1;
+  // Nave: walls and a long pitched roof seen from the side.
+  const n0 = x + side * r * 0.2;
+  const n1 = x + side * r * 1.0;
+  const [nl, nr] = side > 0 ? [n0, n1] : [n1, n0];
+  const wall = r * 0.42;
+  const roof = r * 0.3;
+  shape(pen, [[nl, base], [nl, base - wall], [nl + r * 0.08, base - wall - roof], [nr - r * 0.08, base - wall - roof], [nr, base - wall], [nr, base]]);
+  stroke(pen, [[nl, base - wall], [nr, base - wall]], pen.w * 0.7);
+  for (const t of [0.3, 0.55, 0.8]) {
+    const wx = x + side * r * (0.2 + 0.8 * t);
+    arch(pen, wx, base - wall * 0.25, base - wall * 0.8, r * 0.1);
+  }
+  // Tower in front of the nave's end, its spire with a little finial.
+  const tx = x - side * r * 0.15;
+  const hw = r * 0.22;
   const top = base - r * 1.0;
-  shape(pen, [[x - hw, base], [x - hw, top], [x + hw, top], [x + hw, base]]);
-  arch(pen, x, top + r * 0.32, top + r * 0.1, r * 0.2);
-  arch(pen, x, base, base - r * 0.3, r * 0.18);
-  shape(pen, [[x - hw * 1.3, top], [x, base - r * 2.0], [x + hw * 1.3, top]]);
-  ground(pen, x - r * 0.45, x + r * 0.45, base);
+  shape(pen, [[tx - hw, base], [tx - hw, top], [tx + hw, top], [tx + hw, base]]);
+  stroke(pen, [[tx - hw, top + r * 0.38], [tx + hw, top + r * 0.38]], pen.w * 0.6);
+  arch(pen, tx - hw * 0.45, top + r * 0.3, top + r * 0.08, r * 0.1);
+  arch(pen, tx + hw * 0.45, top + r * 0.3, top + r * 0.08, r * 0.1);
+  arch(pen, tx, base, base - r * 0.3, r * 0.16);
+  const apex = base - r * 1.85;
+  shape(pen, [[tx - hw * 1.15, top], [tx, apex], [tx + hw * 1.15, top]]);
+  shape(pen, ring(tx, apex - r * 0.05, r * 0.045, r * 0.045, 10), PALETTE.ink);
+  ground(pen, x - r * 1.05, x + r * 1.05, base);
 }
 
 /** A moot-hall: a broad timbered hall with a great arched door and a lantern on its ridge. */
