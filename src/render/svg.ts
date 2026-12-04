@@ -62,17 +62,13 @@ export function renderMap(
   }
 }
 
-/**
- * A point between stages of rendering: the stage about to run, named as a progress line such as
- * "Following the ridges…", and the map so far, whose layers fill in as the stages run. `blank`
- * until the parchment is down, so there is nothing yet worth showing.
- */
-export type RenderStage = { label: string; svg: SVGSVGElement; blank: boolean };
+/** A point between stages of rendering: the stage about to run, named as a progress line such as "Following the ridges…". */
+export type RenderStage = { label: string };
 
 /**
  * The same as `renderMap`, but in stages: before each one it hands `onStage` the stage and waits on
- * `pause`, so the page can show the stage's name, and the map so far if it shows the SVG, and repaint
- * between stages instead of freezing for the whole render. The SVG is the same element every stage.
+ * `pause`, so the page can show the stage's name and repaint between stages instead of freezing for
+ * the whole render.
  */
 export async function renderMapInStages(
   data: MapData,
@@ -115,8 +111,7 @@ function* compose(data: MapData, measure: Measure, detail: Detail, options: Rend
   svg.setAttribute('role', 'img');
   svg.setAttribute('aria-label', `Fantasy map of ${data.request.displayName}`);
   const defs = el('defs', {}, svg);
-  let blank = true;
-  const stage = (label: string): RenderStage => ({ label, svg, blank });
+  const stage = (label: string): RenderStage => ({ label });
 
   yield stage('Sorting the surveyors’ notes…');
   const classified = classify(data.features);
@@ -181,10 +176,8 @@ function* compose(data: MapData, measure: Measure, detail: Detail, options: Rend
 
   yield stage('Stretching the parchment…');
   drawParchment(ctx, layers.parchment);
-  blank = false;
 
-  // The frame goes in early, so a map drawn live has its border, compass and scale from the
-  // start; it sits in the top layer, so it still ends up above everything drawn after it.
+  // The frame sits in the top layer, so it ends up above everything drawn after it.
   yield stage('Ruling the border, compass and scale…');
   drawFrame(ctx, layers.decorations);
 

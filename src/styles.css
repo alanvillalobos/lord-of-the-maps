@@ -383,11 +383,6 @@ button.filling:disabled {
   height: auto;
 }
 
-.preview.busy svg {
-  opacity: 0.55;
-  transition: opacity 0.3s;
-}
-
 .placeholder {
   font-style: italic;
   color: var(--ink-soft);
@@ -408,7 +403,7 @@ button.filling:disabled {
   }
 }
 
-/* A new map being drawn live stays at full strength while its layers fill in. */
-.preview.busy svg.live {
-  opacity: 1;
+/* While a map is drawing, the settings are locked (the form is inert) and shown faded. */
+form[inert] > :not(button) {
+  opacity: 0.55;
 }

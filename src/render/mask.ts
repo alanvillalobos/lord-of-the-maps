@@ -3,6 +3,31 @@ import type { Box } from './dom';
 
 const SCALE = 0.25;
 
+/**
+ * One scratch canvas shared by every mask. A render paints a dozen masks; giving each its own
+ * canvas left the browser holding many at once, and under memory pressure getContext can fail.
+ */
+let scratch: { canvas: OffscreenCanvas; ctx: OffscreenCanvasRenderingContext2D } | null = null;
+
+function scratchContext(w: number, h: number): OffscreenCanvasRenderingContext2D {
+  if (!scratch) {
+    const canvas = new OffscreenCanvas(w, h);
+    const ctx = canvas.getContext('2d', { willReadFrequently: true });
+    if (!ctx) throw new Error('2D canvas unavailable');
+    scratch = { canvas, ctx };
+  }
+  const { canvas, ctx } = scratch;
+  // Resizing resets the context's state and clears it; at the same size, clear by hand.
+  if (canvas.width !== w || canvas.height !== h) {
+    canvas.width = w;
+    canvas.height = h;
+  } else {
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(0, 0, w, h);
+  }
+  return ctx;
+}
+
 /** A coarse (4 px per cell) occupancy bitmap of the canvas, used for symbol collision. */
 export class Mask {
   private readonly w: number;
@@ -20,9 +45,8 @@ export class Mask {
     if (paths.length === 0) return;
     let pixels: Uint8ClampedArray;
     try {
-      const canvas = new OffscreenCanvas(this.w, this.h);
-      const ctx = canvas.getContext('2d', { willReadFrequently: true });
-      if (!ctx) throw new Error('2D canvas unavailable');
+      const ctx = scratchContext(this.w, this.h);
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
       ctx.scale(SCALE, SCALE);
       ctx.fillStyle = '#000';
       ctx.strokeStyle = '#000';
@@ -39,7 +63,7 @@ export class Mask {
       }
       pixels = ctx.getImageData(0, 0, this.w, this.h).data;
     } catch (cause) {
-      throw new MapError('render-failed', 'Mask rasterization failed', { cause });
+      throw new MapError('render-failed', `Mask rasterization failed: ${cause instanceof Error ? cause.message : String(cause)}`, { cause });
     }
     for (let i = 0; i < this.data.length; i++) if (pixels[i * 4 + 3] > 64) this.data[i] = 1;
   }

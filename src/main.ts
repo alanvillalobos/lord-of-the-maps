@@ -164,7 +164,10 @@ function showError(error: unknown): void {
   const message = error instanceof MapError ? error.userMessage : 'Something went wrong while drawing the map. Please try again.';
   errorBox.textContent = error instanceof MapError && error.code === 'invalid-input' && error.message !== error.userMessage
     ? error.message
-    : message;
+    : error instanceof MapError && error.code === 'render-failed' && error.message !== error.userMessage
+      // The browser's own reason, so a failure can be traced.
+      ? `${message} (${error.message})`
+      : message;
   errorBox.hidden = false;
   setProgress('');
 }
@@ -173,7 +176,9 @@ function setBusy(value: boolean): void {
   busy = value;
   createButton.disabled = value;
   createButton.textContent = value ? 'Drawing…' : 'Create map';
-  preview.classList.toggle('busy', value);
+  // Lock the settings while drawing. Inert rather than disabled: disabled controls drop out of
+  // FormData, and the drawing reads the form after it starts.
+  form.inert = value;
   const exportable = !value && current !== null;
   svgButton.disabled = !exportable;
   pngButton.disabled = !exportable;
@@ -191,12 +196,8 @@ function showMap(svg: SVGSVGElement): void {
   preview.style.width = `min(100%, calc((100vh - 48px) * ${ratio.toFixed(4)}))`;
 }
 
-/**
- * Render with the current detail settings. `live` draws the new map in the preview layer by layer
- * as it is inked (for a new map); otherwise the preview swaps only once the new map is complete
- * (for a redraw, where watching the whole map rebuild after each tweak would be tiresome).
- */
-async function draw(data: MapData, live = false): Promise<void> {
+/** Render with the current detail settings; the preview swaps only once the new map is complete. */
+async function draw(data: MapData): Promise<void> {
   setProgress('Inking the map…');
   await fontsReady;
   // Each stage of inking blocks the page, so the fill is set running towards the end before it
@@ -211,38 +212,13 @@ async function draw(data: MapData, live = false): Promise<void> {
     measure,
     parseDetail(values),
     { winter: values.winter, signposts: values.signposts },
-    (stage) => {
-      setProgress(stage.label);
-      if (live && !stage.blank && !stage.svg.isConnected) {
-        stage.svg.classList.add('live');
-        showMap(stage.svg);
-      }
-    },
+    (stage) => setProgress(stage.label),
     nextFrame,
-  ).catch((error: unknown) => {
-    // A live map that failed partway: put the previous map (or the empty preview) back.
-    if (live) restorePreview();
-    throw error;
-  });
+  );
   inkTime.record(performance.now() - started, size);
-  svg.classList.remove('live');
   showMap(svg);
   current = { svg, data };
   setProgress(summary(data, stats));
-}
-
-/** The preview as it was before a live drawing: the current map, or the placeholder. */
-let previousPreview: { children: Node[]; className: string; style: string } | null = null;
-
-function savePreview(): void {
-  previousPreview = { children: [...preview.childNodes], className: preview.className, style: preview.style.cssText };
-}
-
-function restorePreview(): void {
-  if (!previousPreview) return;
-  preview.replaceChildren(...previousPreview.children);
-  preview.className = previousPreview.className;
-  preview.style.cssText = previousPreview.style;
 }
 
 function summary(data: MapData, stats: RenderStats): string {
@@ -300,8 +276,7 @@ async function generate(): Promise<void> {
     computeBounds(centre, input.shape); // validate before any network traffic
 
     const data = await loadMapData({ centre, shape: input.shape, displayName, place, pinpoint });
-    savePreview();
-    await draw(data, true);
+    await draw(data);
     createFill.finish();
   } catch (error) {
     createFill.cancel();
