@@ -18,16 +18,16 @@ Technical notes for anyone working on the code. For what the app does and how to
 
 ## Detail
 
-The **Detail** slider (Sparse → Full, default Medium) moves six per-layer sliders together, and each layer can then be adjusted on its own:
+Each layer has its own slider, with only as many stops as look different on the map, plus a **Railways** checkbox. **Sparse** sets every slider to its first stop and turns railways off; **Standard** (the default) and **Full** set the defaults and the last stops.
 
-| Slider | Full (5) | Sparse (1) |
-|---|---|---|
-| Roads & railways | every road class down to footpaths (residential and unclassified roads are one "minor" class in the tiles) | motorway, trunk and primary roads only; no railways |
-| Rivers & lakes | all rivers, canals, streams and lakes | rivers and large lakes only |
-| Mountains | 44 px spacing: every mapped peak, dense ridges | 115 px spacing: only the highest peaks, sparse ridges |
-| Forests & fields | packed trees every 11 px, open-land marks | forest wash only |
-| Settlements | every place rank | cities, towns and the top five villages |
-| Names | 80 labels at normal size | 12 labels at 1.6× size |
+| Slider | Stops (default in bold) |
+|---|---|
+| Roads | Main: motorway, trunk, primary and secondary · **Local**: + tertiary · All: + streets, tracks and paths (residential and unclassified roads are one "minor" class in the tiles) |
+| Water | **Rivers & lakes**: rivers, canals, and lakes and ponds of at least 400 px² · + Streams: every stream |
+| Mountains | Few: 115 px spacing, only the highest peaks · **Ranges**: 64 px · Many: 44 px, every mapped peak |
+| Forests & fields | Tint: forest tint only · Woods: trees every 15 px, names of woods, heaths and parks · **Woods & fields**: + field, meadow, heath, scrub, orchard and reed marks, lone trees and roadside poplars |
+| Settlements | Towns: cities, towns and the five best-ranked villages · **Villages**: + every village and hamlet · All: + suburbs and neighbourhoods |
+| Names | Few: 15 names at 1.5× size · **Some**: 40 at 1.25× · Many: 80 at 1× |
 
 The Names limit doesn't count settlements drawn as pictures (hamlets and up): every one is named, so the Settlements slider decides how many place names appear. A hamlet whose name finds no room is left off the map rather than drawn nameless.
 
@@ -44,7 +44,7 @@ The look follows antique hand-drawn maps. No artwork is copied: every symbol is 
 - **Trees** stand only on land the map data marks for them, drawn back to front in ink on parchment. The tiles don't say what kind of tree grows anywhere, so each kind is chosen from its surroundings:
   - **Forests** are packed with oaks, with patches of jagged-crowned maples, and with patches of spiky pines. The patches come from smooth noise, and pines take over towards mountains: nearness to a peak (or, half as strongly, a hill) tips the noise towards pine, so slopes are mostly pine while lowland woods keep scattered pine patches. Right on the banks of lowland rivers, streams, lakes and marshes (about one tree's width from the water), about half the trees are weeping willows. Edge trees stand whole rather than clipped, over a faint wash.
   - **Meadow and heath** get a loose scattering of lone birches and oaks (sometimes willows right by water, pines on the slopes).
-  - **Roads beside meadow, heath, scrub or orchard** are lined with stretches of tall, narrow poplars on the green side, where their crowns stay clear of the road. Not every such road gets them: they come and go like avenues. They appear from Medium vegetation detail up.
+  - **Roads beside meadow, heath, scrub or orchard** are lined with stretches of tall, narrow poplars on the green side, where their crowns stay clear of the road. Not every such road gets them: they come and go like avenues. They appear at the Woods & fields stop.
   - **Winter vegetation** (a checkbox under Detail) strips every tree but the pines to bare branches, including orchards, with weeping twigs on the willows. It redraws the current map without downloading again.
 - **Open land** gets faint hand-drawn marks, scattered in loose clumps rather than tiled: grass tufts on meadow and fell, low heather clumps on heath, lumpy bushes on scrub, reeds over standing water on wetland, and small fruit trees in rough rows on orchards and vineyards. Each mark has its own proportions and pen weight. Farmland is ploughed instead: each field is filled edge to edge with wavering furrows in its own random direction, spacing and pen weight, with a narrow unploughed margin along its edges so neighbouring fields stay distinct. Fields cut apart at tile edges are rejoined first, so a field is never split into two directions.
 - **Freehand variation:** every mountain and tree is drawn with its own random proportions and strokes, so no two match. Slopes break at a varying number of notches and meet at the summit. Hatching varies in spacing, length and angle, and pen pressure varies from stroke to stroke. Tree crowns lean and have uneven lobes, conifers vary their tier count, lean and drooping boughs, willow fronds fall independently, and bare trees fork differently every time.

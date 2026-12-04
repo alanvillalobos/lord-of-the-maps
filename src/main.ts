@@ -1,6 +1,6 @@
 import './styles.css';
 import { DAY_MS, cacheGet, cacheSet, removeStaleBundles } from './cache';
-import { DETAIL_KEYS, DETAIL_LABELS, LEVEL_NAMES, toLevel } from './detail';
+import { DETAIL_KEYS, LAYERS, PRESET_NAMES, type Preset, presetDetail, toStop } from './detail';
 import { download, exportBaseName, renderPng, serializeSvg } from './export';
 import { buttonFill, workEstimate } from './fill';
 import { geocodeAddress } from './geocode';
@@ -18,9 +18,9 @@ const errorBox = $<HTMLParagraphElement>('error');
 const preview = $<HTMLDivElement>('preview');
 const svgButton = $<HTMLButtonElement>('download-svg');
 const pngButton = $<HTMLButtonElement>('download-png');
-const overallSlider = $<HTMLInputElement>('detail-all');
-const overallValue = $<HTMLOutputElement>('detail-all-value');
+const presetButtons = $<HTMLDivElement>('presets');
 const layerSliders = $<HTMLDivElement>('detail-layers');
+const railwaysBox = $<HTMLInputElement>('railways');
 const homeBox = $<HTMLInputElement>('home');
 const createFill = buttonFill(createButton);
 const exportFills = { svg: buttonFill(svgButton), png: buttonFill(pngButton) };
@@ -83,45 +83,71 @@ function measure(text: string, size: number, italic = false, letterSpacing = 0):
 }
 
 // ---------------------------------------------------------------------------------------------
-// Detail sliders: one overall control that moves every layer slider in tandem.
+// Detail: a slider per layer, each with its own stops, and presets that set them all at once.
 
 for (const key of DETAIL_KEYS) {
+  const { label, stops } = LAYERS[key];
   const row = document.createElement('div');
   row.className = 'slider';
   row.innerHTML = `
-    <label for="detail-${key}">${DETAIL_LABELS[key]}</label>
-    <input id="detail-${key}" name="detail-${key}" type="range" min="1" max="5" step="1" value="3" />
-    <output for="detail-${key}"></output>`;
+    <label for="detail-${key}">${label}</label>
+    <input id="detail-${key}" name="detail-${key}" type="range" min="1" max="${stops.length}" step="1"
+      aria-describedby="detail-${key}-tip" />
+    <output for="detail-${key}"></output>
+    <span id="detail-${key}-tip" class="tip" role="tooltip"></span>`;
   layerSliders.appendChild(row);
 }
 const sliderFor = (key: string) => form.elements.namedItem(`detail-${key}`) as HTMLInputElement;
 
-/** Refresh every slider's caption, and set the overall slider from the layer sliders. */
-function syncDetailLabels(): void {
-  const levels = DETAIL_KEYS.map((key) => {
-    const input = sliderFor(key);
-    const level = toLevel(input.value);
-    (input.nextElementSibling as HTMLOutputElement).value = LEVEL_NAMES[level];
-    return level;
-  });
-  const uniform = levels.every((l) => l === levels[0]);
-  const average = toLevel(levels.reduce((a, b) => a + b, 0) / levels.length);
-  overallSlider.value = String(uniform ? levels[0] : average);
-  overallValue.value = uniform ? LEVEL_NAMES[levels[0]] : 'Custom';
+for (const preset of Object.keys(PRESET_NAMES) as Preset[]) {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.dataset.preset = preset;
+  button.textContent = PRESET_NAMES[preset];
+  button.setAttribute('aria-pressed', 'false');
+  presetButtons.appendChild(button);
 }
 
-overallSlider.addEventListener('input', () => {
-  for (const key of DETAIL_KEYS) sliderFor(key).value = overallSlider.value;
+/** Refresh each slider's stop name and tooltip, and mark the preset the sliders match, if any. */
+function syncDetailLabels(): void {
+  for (const key of DETAIL_KEYS) {
+    const input = sliderFor(key);
+    const stops = LAYERS[key].stops;
+    const stop = toStop(key, input.value);
+    const { name, tip } = stops[stop - 1];
+    const row = input.parentElement!;
+    row.querySelector('output')!.value = name;
+    row.querySelector('.tip')!.textContent = tip;
+    row.style.setProperty('--pos', String(stops.length > 1 ? (stop - 1) / (stops.length - 1) : 0));
+    input.setAttribute('aria-valuetext', name);
+  }
+  for (const button of presetButtons.querySelectorAll<HTMLButtonElement>('button')) {
+    const detail = presetDetail(button.dataset.preset as Preset);
+    const matches =
+      detail.railways === railwaysBox.checked && DETAIL_KEYS.every((key) => toStop(key, sliderFor(key).value) === detail[key]);
+    button.setAttribute('aria-pressed', String(matches));
+  }
+}
+
+presetButtons.addEventListener('click', (event) => {
+  const button = (event.target as HTMLElement).closest<HTMLButtonElement>('button[data-preset]');
+  if (!button) return;
+  const detail = presetDetail(button.dataset.preset as Preset);
+  for (const key of DETAIL_KEYS) sliderFor(key).value = String(detail[key]);
+  railwaysBox.checked = detail.railways;
   syncDetailLabels();
+  syncUrl();
+  scheduleRedraw();
 });
 layerSliders.addEventListener('input', syncDetailLabels);
+railwaysBox.addEventListener('change', syncDetailLabels);
 
 let redrawTimer: ReturnType<typeof setTimeout> | undefined;
 function scheduleRedraw(): void {
   clearTimeout(redrawTimer);
   redrawTimer = setTimeout(() => void redraw(), 250);
 }
-overallSlider.addEventListener('change', scheduleRedraw);
+railwaysBox.addEventListener('change', scheduleRedraw);
 $<HTMLInputElement>('winter').addEventListener('change', scheduleRedraw);
 $<HTMLInputElement>('signposts').addEventListener('change', scheduleRedraw);
 layerSliders.addEventListener('change', scheduleRedraw);

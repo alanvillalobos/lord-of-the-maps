@@ -1,5 +1,5 @@
 import type { FeatureCollection } from 'geojson';
-import { TREE_SPACING } from '../detail';
+import { showOpenLand, treeSpacing } from '../detail';
 import { PALETTE } from '../model';
 import type { OpenLandKind, OsmFeature } from '../osm';
 import type { RenderContext } from './context';
@@ -779,7 +779,7 @@ export function drawTrees(
   forestPath: string,
   relief: ReliefGlyph[] = [],
 ): void {
-  const spacing = TREE_SPACING[ctx.detail.vegetation];
+  const spacing = treeSpacing(ctx.detail);
   if (spacing === null) return;
   const { width, height } = ctx.proj;
   const noise: Noise = ctx.random.noise;
@@ -850,7 +850,7 @@ export function drawTrees(
 
   // Poplars along stretches of road beside open green land, on whichever side is green.
   const { meadow, heath, scrub, orchard } = ctx.osm.openLand;
-  const green = ctx.detail.vegetation >= 3 ? areaMask(ctx, [...meadow, ...heath, ...scrub, ...orchard]) : null;
+  const green = showOpenLand(ctx.detail) ? areaMask(ctx, [...meadow, ...heath, ...scrub, ...orchard]) : null;
   if (green) {
     const gap = Math.max(8, spacing * 0.7);
     const offset = 6;

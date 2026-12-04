@@ -1,5 +1,5 @@
 import type { Point as GeoPoint } from 'geojson';
-import { DEFAULT_DETAIL, LABEL_SCALE } from '../detail';
+import { DEFAULT_DETAIL, nameScale } from '../detail';
 import { PALETTE } from '../model';
 import type { Place } from '../osm';
 import type { Point } from '../projection';
@@ -60,7 +60,7 @@ export function placeSettlements(ctx: RenderContext): SettlementMark[] {
     }
     if (!Number.isFinite(x) || !Number.isFinite(y) || !ctx.proj.inside(x, y, 6)) continue;
     // Pictures grow and shrink with their names, which the Names detail scales.
-    const scale = hasPicture(place.rank) ? LABEL_SCALE[ctx.detail.labels] / LABEL_SCALE[DEFAULT_DETAIL.labels] : 1;
+    const scale = hasPicture(place.rank) ? nameScale(ctx.detail) / nameScale(DEFAULT_DETAIL) : 1;
     const mark: SettlementMark = { place, x, y, radius: MARK_RADIUS[place.rank] * scale };
     // A place right where the home mark goes is named beside the home instead of drawn under it.
     const [hx, hy] = ctx.proj.centre;

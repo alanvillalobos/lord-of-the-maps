@@ -111,6 +111,7 @@ label {
 }
 
 .slider {
+  position: relative;
   display: grid;
   grid-template-columns: 1fr auto;
   column-gap: 10px;
@@ -133,7 +134,34 @@ label {
   text-align: right;
 }
 
-/* Read by screen readers, not shown: the Detail slider's own label names the group on screen. */
+/* The stop's description, over the thumb while the slider is hovered, focused or dragged. --pos runs
+   0–1 along the track; the bubble shifts by the same share of its own width, so it stays inside. */
+.slider .tip {
+  position: absolute;
+  top: 100%;
+  left: calc(8px + var(--pos, 0) * (100% - 16px));
+  z-index: 2;
+  margin-top: 2px;
+  padding: 3px 8px;
+  font-size: 0.9rem;
+  font-style: italic;
+  white-space: nowrap;
+  color: var(--parchment);
+  background: var(--ink);
+  border-radius: 2px;
+  transform: translateX(calc(var(--pos, 0) * -100%));
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.12s;
+}
+
+.slider:hover .tip,
+.slider input:focus-visible ~ .tip,
+.slider input:active ~ .tip {
+  opacity: 1;
+}
+
+/* Read by screen readers, not shown: the presets row names the group on screen. */
 .visually-hidden {
   position: absolute;
   width: 1px;
@@ -143,13 +171,28 @@ label {
   white-space: nowrap;
 }
 
-.slider.overall label,
-.slider.overall output {
+.presets {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
   font-size: 1.05rem;
 }
 
-.slider.overall output {
-  color: var(--ink);
+.presets [role='group'] {
+  display: flex;
+  gap: 4px;
+}
+
+.presets button {
+  padding: 2px 9px;
+  font-size: 0.92rem;
+}
+
+.presets button[aria-pressed='true'],
+.presets button[aria-pressed='true']:hover:not(:disabled) {
+  color: var(--parchment);
+  background: var(--ink);
 }
 
 input[type='range'] {
@@ -196,18 +239,9 @@ input[type='range']:focus-visible {
   outline-offset: 2px;
 }
 
-details summary {
-  cursor: pointer;
-  color: var(--ink-soft);
-  font-style: italic;
-}
-
 .detail-layers {
   display: grid;
   gap: 2px;
-  margin-top: 8px;
-  padding-left: 10px;
-  border-left: 1px solid var(--parchment-shadow);
 }
 
 .field-row {

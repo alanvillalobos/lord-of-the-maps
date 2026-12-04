@@ -16,7 +16,7 @@ Everything happens in your browser. There's nothing to install, no account and n
 2. Choose a **circle** (0.5–15 miles in radius) or a **rectangle** (1–30 miles a side).
 3. Press **Create map**. The first draw downloads the map data and can take a few seconds.
 4. Adjust as you like. These redraw the map straight away, without downloading again:
-   - **Detail** sets how much is drawn, from Sparse to Full. Open **Adjust each layer** to set roads, water, mountains, forests, settlements and names separately.
+   - **Detail** has a slider for each of roads, water, mountains, forests & fields, settlements and names, plus a **Railways** checkbox. Hover over a slider to see what its setting draws. **Sparse**, **Standard** and **Full** set them all at once.
    - **Mark home on the map** adds or removes the burrow-home.
    - **Winter vegetation** draws the trees bare, except the pines.
    - **Arrows to nearby towns and cities** adds signposts at the edge pointing to places beyond the map.
@@ -31,7 +31,7 @@ The page's address always holds your current settings, so you can copy it from t
 Links are short and readable, for example:
 
 ```
-https://alanvillalobos.github.io/lord-of-the-maps/?address=London,+UK&radius=4&detail=244444
+https://alanvillalobos.github.io/lord-of-the-maps/?address=London,+UK&radius=4&roads=3&names=1
 ```
 
 | In the link | Means |
@@ -39,7 +39,8 @@ https://alanvillalobos.github.io/lord-of-the-maps/?address=London,+UK&radius=4&d
 | `address=…`, or `lat=…&lon=…` | the place |
 | `radius=…` | a circle this many miles in radius |
 | `shape=rect&width=…&height=…` | a rectangle, in miles |
-| `detail=…` | one digit (1–5) for every layer, or six digits for roads, water, mountains, forests, settlements and names |
+| `roads=…`, `water=…`, `mountains=…`, `forests=…`, `settlements=…`, `names=…` | a detail slider's setting, counted from 1 at its left end |
+| `rail=0` | no railways |
 | `winter=1` | winter vegetation |
 | `arrows=0` | no arrows to nearby towns |
 | `home=1` or `home=0` | show or hide the home mark |

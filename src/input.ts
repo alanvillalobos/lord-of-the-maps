@@ -1,4 +1,4 @@
-import { DEFAULT_DETAIL, DETAIL_KEYS, type Detail, type DetailKey, toLevel } from './detail';
+import { DEFAULT_DETAIL, DETAIL_KEYS, type Detail, type DetailKey, toStop } from './detail';
 import {
   type Bounds,
   type Coordinates,
@@ -27,7 +27,9 @@ export type FormValues = {
   radius: string;
   width: string;
   height: string;
+  /** Each layer's slider stop, as the form holds it. */
   detail: Record<DetailKey, string>;
+  railways: boolean;
   /** Draw the trees as in winter: bare, except the conifers. */
   winter: boolean;
   /** Arrows at the edge pointing to larger towns and cities beyond the map. */
@@ -48,6 +50,7 @@ export const DEFAULT_FORM: FormValues = {
   width: '12',
   height: '9',
   detail: Object.fromEntries(DETAIL_KEYS.map((k) => [k, String(DEFAULT_DETAIL[k])])) as Record<DetailKey, string>,
+  railways: DEFAULT_DETAIL.railways,
   winter: false,
   signposts: true,
 };
@@ -77,6 +80,7 @@ export function readForm(form: HTMLFormElement): FormValues {
     width: text('width'),
     height: text('height'),
     detail: Object.fromEntries(DETAIL_KEYS.map((k) => [k, text(`detail-${k}`)])) as Record<DetailKey, string>,
+    railways: data.get('railways') !== null,
     winter: data.get('winter') !== null,
     signposts: data.get('signposts') !== null,
   };
@@ -91,7 +95,8 @@ export function writeForm(form: HTMLFormElement, values: FormValues): void {
   field(form, 'radius').value = values.radius;
   field(form, 'width').value = values.width;
   field(form, 'height').value = values.height;
-  for (const key of DETAIL_KEYS) field(form, `detail-${key}`).value = values.detail[key];
+  for (const key of DETAIL_KEYS) field(form, `detail-${key}`).value = String(toStop(key, values.detail[key]));
+  field(form, 'railways').checked = values.railways;
   field(form, 'winter').checked = values.winter;
   field(form, 'signposts').checked = values.signposts;
 }
@@ -123,7 +128,10 @@ export function parseShape(values: FormValues): MapShape {
 }
 
 export function parseDetail(values: FormValues): Detail {
-  return Object.fromEntries(DETAIL_KEYS.map((k) => [k, toLevel(values.detail[k])])) as Detail;
+  return {
+    ...(Object.fromEntries(DETAIL_KEYS.map((k) => [k, toStop(k, values.detail[k])])) as Record<DetailKey, number>),
+    railways: values.railways,
+  };
 }
 
 export function parseInput(values: FormValues): ParsedInput {

@@ -2,97 +2,139 @@ import { type Classified, type OsmFeature, type PlaceRank, roadClass } from './o
 import type { MapProjection } from './projection';
 
 /**
- * Detail is a render-time filter: the cached data bundle always holds everything, and each level
- * (1 = sparse … 5 = everything) decides how much of it is drawn. Changing detail never refetches.
+ * Detail is a render-time filter: the cached data bundle always holds everything, and each layer's
+ * slider decides how much of it is drawn. Changing detail never refetches. Each layer has only as
+ * many stops as look different on the map; a stop is its 1-based position.
  */
-export type DetailLevel = 1 | 2 | 3 | 4 | 5;
-
-export const DETAIL_KEYS = ['roads', 'water', 'relief', 'vegetation', 'settlements', 'labels'] as const;
+export const DETAIL_KEYS = ['roads', 'water', 'mountains', 'forests', 'settlements', 'names'] as const;
 export type DetailKey = (typeof DETAIL_KEYS)[number];
-export type Detail = Record<DetailKey, DetailLevel>;
+export type Detail = Record<DetailKey, number> & { railways: boolean };
 
-export const DETAIL_LABELS: Record<DetailKey, string> = {
-  roads: 'Roads & railways',
-  water: 'Rivers & lakes',
-  relief: 'Mountains',
-  vegetation: 'Forests & fields',
-  settlements: 'Settlements',
-  labels: 'Names',
+export type Stop = { name: string; tip: string };
+export type Layer = { label: string; stops: Stop[]; standard: number };
+
+export const LAYERS: Record<DetailKey, Layer> = {
+  roads: {
+    label: 'Roads',
+    standard: 2,
+    stops: [
+      { name: 'Main', tip: 'Highways and main roads.' },
+      { name: 'Local', tip: 'Plus local roads.' },
+      { name: 'All', tip: 'Plus streets, tracks and paths.' },
+    ],
+  },
+  water: {
+    label: 'Water',
+    standard: 1,
+    stops: [
+      { name: 'Rivers & lakes', tip: 'Rivers, lakes and canals.' },
+      { name: '+ Streams', tip: 'Plus every stream.' },
+    ],
+  },
+  mountains: {
+    label: 'Mountains',
+    standard: 2,
+    stops: [
+      { name: 'Few', tip: 'Only the highest peaks.' },
+      { name: 'Ranges', tip: 'Mountain ranges.' },
+      { name: 'Many', tip: 'Every peak.' },
+    ],
+  },
+  forests: {
+    label: 'Forests & fields',
+    standard: 3,
+    stops: [
+      { name: 'Tint', tip: 'Forests as a green tint.' },
+      { name: 'Woods', tip: 'Trees drawn.' },
+      { name: 'Woods & fields', tip: 'Plus fields and meadows.' },
+    ],
+  },
+  settlements: {
+    label: 'Settlements',
+    standard: 2,
+    stops: [
+      { name: 'Towns', tip: 'Cities and towns.' },
+      { name: 'Villages', tip: 'Plus villages and hamlets.' },
+      { name: 'All', tip: 'Plus suburbs and neighbourhoods.' },
+    ],
+  },
+  names: {
+    label: 'Names',
+    standard: 2,
+    stops: [
+      { name: 'Few', tip: 'Few names, large.' },
+      { name: 'Some', tip: 'A balance.' },
+      { name: 'Many', tip: 'Many names, small.' },
+    ],
+  },
 };
 
-export const LEVEL_NAMES: Record<DetailLevel, string> = {
-  1: 'Sparse',
-  2: 'Low',
-  3: 'Medium',
-  4: 'High',
-  5: 'Full',
-};
+export type Preset = 'sparse' | 'standard' | 'full';
+export const PRESET_NAMES: Record<Preset, string> = { sparse: 'Sparse', standard: 'Standard', full: 'Full' };
 
-export const MAX_DETAIL: Detail = { roads: 5, water: 5, relief: 5, vegetation: 5, settlements: 5, labels: 5 };
-/** Starting point for new visitors. */
-export const DEFAULT_DETAIL: Detail = { roads: 3, water: 3, relief: 3, vegetation: 3, settlements: 3, labels: 3 };
+/** Sparse: every slider at its first stop, no railways. Full: every slider at its last stop. */
+export function presetDetail(preset: Preset): Detail {
+  const level = (key: DetailKey) =>
+    preset === 'sparse' ? 1 : preset === 'full' ? LAYERS[key].stops.length : LAYERS[key].standard;
+  return {
+    ...(Object.fromEntries(DETAIL_KEYS.map((k) => [k, level(k)])) as Record<DetailKey, number>),
+    railways: preset !== 'sparse',
+  };
+}
 
-export function toLevel(value: unknown): DetailLevel {
+export const DEFAULT_DETAIL = presetDetail('standard');
+export const MAX_DETAIL = presetDetail('full');
+
+/** A layer's stop from any value, clamped to its range; the standard stop when unreadable. */
+export function toStop(key: DetailKey, value: unknown): number {
   const n = Math.round(Number(value));
-  return (Number.isFinite(n) ? Math.min(5, Math.max(1, n)) : 5) as DetailLevel;
+  return Number.isFinite(n) && String(value).trim() !== '' ? Math.min(LAYERS[key].stops.length, Math.max(1, n)) : LAYERS[key].standard;
 }
 
 // ---------------------------------------------------------------------------------------------
 // Per-layer rules
 
-const ROADS_BY_LEVEL: Record<DetailLevel, string[]> = {
-  5: ['motorway', 'trunk', 'primary', 'secondary', 'tertiary', 'unclassified', 'residential', 'track', 'path'],
-  4: ['motorway', 'trunk', 'primary', 'secondary', 'tertiary', 'unclassified', 'residential', 'track'],
-  3: ['motorway', 'trunk', 'primary', 'secondary', 'tertiary', 'unclassified'],
-  2: ['motorway', 'trunk', 'primary', 'secondary'],
-  1: ['motorway', 'trunk', 'primary'],
-};
+const ROADS_BY_STOP = [
+  ['motorway', 'trunk', 'primary', 'secondary'],
+  ['motorway', 'trunk', 'primary', 'secondary', 'tertiary', 'unclassified'],
+  ['motorway', 'trunk', 'primary', 'secondary', 'tertiary', 'unclassified', 'residential', 'track', 'path'],
+];
 
-/** Smallest lake drawn, in square SVG pixels. */
-const MIN_LAKE_AREA: Record<DetailLevel, number> = { 5: 0, 4: 0, 3: 400, 2: 2500, 1: 10000 };
+/** Smallest lake or pond drawn, in square SVG pixels. */
+const MIN_LAKE_AREA = 400;
 
-const PLACES_BY_LEVEL: Record<DetailLevel, PlaceRank[]> = {
-  5: ['city', 'town', 'village', 'hamlet', 'suburb', 'neighbourhood'],
-  4: ['city', 'town', 'village', 'hamlet', 'suburb'],
-  3: ['city', 'town', 'village', 'hamlet'],
-  2: ['city', 'town', 'village'],
-  1: ['city', 'town', 'village'],
-};
-/** At the sparsest level only this many villages survive, best-ranked first. */
+const PLACES_BY_STOP: PlaceRank[][] = [
+  ['city', 'town', 'village'],
+  ['city', 'town', 'village', 'hamlet'],
+  ['city', 'town', 'village', 'hamlet', 'suburb', 'neighbourhood'],
+];
+/** At the Towns stop only this many villages survive, best-ranked first, so country maps aren't empty. */
 const SPARSE_VILLAGES = 5;
 
-export const MAX_LABELS: Record<DetailLevel, number> = { 5: 80, 4: 60, 3: 40, 2: 25, 1: 12 };
+const MAX_NAMES = [15, 40, 80];
 /** Fewer names leave room for larger ones: every label is scaled by this factor. */
-export const LABEL_SCALE: Record<DetailLevel, number> = { 5: 1, 4: 1.12, 3: 1.25, 2: 1.42, 1: 1.6 };
+const NAME_SCALE = [1.5, 1.25, 1];
 
-/** Poisson spacing for tree symbols in px; null means no trees, only the wash. */
-export const TREE_SPACING: Record<DetailLevel, number | null> = { 5: 11, 4: 13, 3: 15, 2: 21, 1: null };
-export const showOpenLand = (level: DetailLevel) => level >= 3;
+export const maxNames = (detail: Detail) => MAX_NAMES[detail.names - 1];
+export const nameScale = (detail: Detail) => NAME_SCALE[detail.names - 1];
+
+/** Poisson spacing for tree symbols in px; null means no trees, only the tint. */
+export const treeSpacing = (detail: Detail): number | null => (detail.forests >= 2 ? 15 : null);
+/** Field, meadow, heath, scrub, orchard and reed marks, lone trees and roadside poplars. */
+export const showOpenLand = (detail: Detail) => detail.forests >= 3;
 
 /**
  * Minimum distance in px between mountain symbols. Peaks are placed highest first, so tighter
  * spacing admits lesser summits and denser ridge chains.
  */
-export type ReliefParams = { mountainSpacing: number };
-
-export const RELIEF_PARAMS: Record<DetailLevel, ReliefParams> = {
-  5: { mountainSpacing: 44 },
-  4: { mountainSpacing: 52 },
-  3: { mountainSpacing: 64 },
-  2: { mountainSpacing: 82 },
-  1: { mountainSpacing: 115 },
-};
+export const mountainSpacing = (detail: Detail) => [115, 64, 44][detail.mountains - 1];
 
 /** Filter the classified OSM layers down to the requested detail. */
 export function applyDetail(osm: Classified, detail: Detail, proj: MapProjection): Classified {
-  const roads = new Set(ROADS_BY_LEVEL[detail.roads]);
+  const roads = new Set(ROADS_BY_STOP[detail.roads - 1]);
   const keepRoad = (f: OsmFeature) => roads.has(roadClass(f.properties.highway) ?? '');
 
-  const minLake = MIN_LAKE_AREA[detail.water];
-  const keepStream = (f: OsmFeature) =>
-    detail.water >= 5 || (detail.water === 4 && (Boolean(f.properties.name) || proj.path.measure(f) >= 200));
-
-  const ranks = new Set(PLACES_BY_LEVEL[detail.settlements]);
+  const ranks = new Set(PLACES_BY_STOP[detail.settlements - 1]);
   let villages = 0;
   const places = osm.places.filter((p) => {
     if (!ranks.has(p.rank)) return false;
@@ -107,22 +149,20 @@ export function applyDetail(osm: Classified, detail: Detail, proj: MapProjection
       minor: osm.roads.minor.filter(keepRoad),
       track: osm.roads.track.filter(keepRoad),
     },
-    railways: detail.roads >= 2 ? osm.railways : [],
+    railways: detail.railways ? osm.railways : [],
     // Pieces cut at a tile edge belong to larger water bodies, so they are never dropped by size.
-    waterAreas: minLake
-      ? osm.waterAreas.filter((f) => f.properties.tile_piece === 'yes' || proj.path.area(f) >= minLake)
-      : osm.waterAreas,
+    waterAreas: osm.waterAreas.filter((f) => f.properties.tile_piece === 'yes' || proj.path.area(f) >= MIN_LAKE_AREA),
     waterways: {
       river: osm.waterways.river,
-      canal: detail.water >= 3 ? osm.waterways.canal : [],
-      stream: detail.water >= 4 ? osm.waterways.stream.filter(keepStream) : [],
+      canal: osm.waterways.canal,
+      stream: detail.water >= 2 ? osm.waterways.stream : [],
     },
     forests: osm.forests,
-    openLand: showOpenLand(detail.vegetation)
+    openLand: showOpenLand(detail)
       ? osm.openLand
       : { meadow: [], farmland: [], heath: [], scrub: [], orchard: [], wetland: [] },
     places,
     peaks: osm.peaks,
-    namedNatural: detail.vegetation >= 2 ? osm.namedNatural : [],
+    namedNatural: detail.forests >= 2 ? osm.namedNatural : [],
   };
 }

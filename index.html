@@ -66,15 +66,14 @@
 
           <fieldset class="detail">
             <legend class="visually-hidden">Detail</legend>
-            <div class="slider overall">
-              <label for="detail-all">Detail</label>
-              <input id="detail-all" type="range" min="1" max="5" step="1" value="3" />
-              <output id="detail-all-value" for="detail-all">Medium</output>
+            <div class="presets">
+              <span aria-hidden="true">Detail</span>
+              <div id="presets" role="group" aria-label="Detail presets"></div>
             </div>
-            <details>
-              <summary>Adjust each layer</summary>
-              <div id="detail-layers" class="detail-layers"></div>
-            </details>
+            <div id="detail-layers" class="detail-layers"></div>
+            <div class="field check">
+              <label><input id="railways" name="railways" type="checkbox" checked /> Railways</label>
+            </div>
             <div class="field check">
               <label><input id="winter" name="winter" type="checkbox" /> Winter vegetation</label>
             </div>

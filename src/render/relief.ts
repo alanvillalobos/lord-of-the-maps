@@ -1,5 +1,5 @@
 import type { LineString, MultiLineString, Point as GeoPoint } from 'geojson';
-import { RELIEF_PARAMS } from '../detail';
+import { mountainSpacing as spacingFor } from '../detail';
 import { PALETTE } from '../model';
 import type { OsmFeature } from '../osm';
 import type { Point } from '../projection';
@@ -42,7 +42,7 @@ function tryPlaceFactory(ctx: RenderContext, glyphs: ReliefGlyph[], stream: stri
     // collision mask only once all relief is placed, so trees keep clear of them. Each glyph
     // reserves only range spacing around itself: summits still keep their full spacing from one
     // another (they ask with it), but range peaks may pack in beside them.
-    ctx.relief.add(x, y, Math.min(spacing, RELIEF_PARAMS[ctx.detail.relief].mountainSpacing * RANGE_PACKING));
+    ctx.relief.add(x, y, Math.min(spacing, spacingFor(ctx.detail) * RANGE_PACKING));
     const glyph: ReliefGlyph = { kind, x, y, size, seed: rng() };
     glyphs.push(glyph);
     return glyph;
@@ -71,7 +71,7 @@ export function placePeaks(ctx: RenderContext): Map<OsmFeature, ReliefGlyph> {
   const placed = new Map<OsmFeature, ReliefGlyph>();
   const glyphs: ReliefGlyph[] = [];
   const tryPlace = tryPlaceFactory(ctx, glyphs, 'peaks');
-  const { mountainSpacing } = RELIEF_PARAMS[ctx.detail.relief];
+  const mountainSpacing = spacingFor(ctx.detail);
 
   const known = ctx.osm.peaks.map(elevation).filter((v): v is number => v !== null);
   const lo = known.length ? Math.min(...known) : 0;
@@ -106,7 +106,7 @@ const SUMMIT_LINK = 3.4;
 export function placeRidges(ctx: RenderContext, peaks: Map<OsmFeature, ReliefGlyph>): ReliefGlyph[] {
   const glyphs: ReliefGlyph[] = [];
   const tryPlace = tryPlaceFactory(ctx, glyphs, 'ridges');
-  const { mountainSpacing } = RELIEF_PARAMS[ctx.detail.relief];
+  const mountainSpacing = spacingFor(ctx.detail);
   const noise = ctx.random.noise;
 
   const ridgeLines: { pts: Point[]; scale: number }[] = [];
