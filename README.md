@@ -7,9 +7,9 @@ Turn any real place into an antique, hand-engraved fantasy map.
 
 | [Orinda, CA](https://alanvillalobos.github.io/lord-of-the-maps/?address=Orinda,+CA&s=FqytA) | [Lake Placid, NY](https://alanvillalobos.github.io/lord-of-the-maps/?address=Lake+Placid,+NY&s=lotKy0) |
 | --- | --- |
-| ![Map of Orinda, California, with San Pablo Ridge and the Berkeley Hills curving past its reservoirs](docs/example-orinda.jpg) | ![Map of Lake Placid in the Adirondacks](docs/example-lake-placid.jpg) |
+| ![Map of Orinda, California, with San Pablo Ridge and the Berkeley Hills curving past its reservoirs](docs/example-orinda.jpg) | ![Map of Lake Placid in the Adirondacks](docs/example-lake-placid-square.jpg) |
 | [**Portland, ME**](https://alanvillalobos.github.io/lord-of-the-maps/?address=Portland,+ME&s=lotCy0) | [**Stockholm**](https://alanvillalobos.github.io/lord-of-the-maps/?address=Stockholm,+Sweden) |
-| ![Map of Portland, Maine, with Casco Bay and its islands](docs/example-portland.jpg) | ![Map of Stockholm, with STOCKHOLM arched in red across its islands and waterways](docs/example-stockholm.jpg) |
+| ![Map of Portland, Maine, with Casco Bay and its islands](docs/example-portland-square.jpg) | ![Map of Stockholm, with STOCKHOLM arched in red across its islands and waterways](docs/example-stockholm.jpg) |
 
 Enter an address, town or coordinates and the app draws the surrounding area from OpenStreetMap data: water, roads, railways, forests, hills and settlements in pen and ink, with old-style lettering. A street address gets a little burrow-home marking the spot.
 
