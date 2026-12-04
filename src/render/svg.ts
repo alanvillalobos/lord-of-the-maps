@@ -7,6 +7,7 @@ import type { RenderContext } from './context';
 import { decorationBoxes, drawFrame, drawTitleAndCredit, layoutTitle } from './decorations';
 import { SVG_NS, el } from './dom';
 import { drawLabels, labelBox, labelFrame, placeLabels } from './labels';
+import { drawLandmarks, landmarkBox, landmarkName, needsName, placeLandmarks } from './landmarks';
 import { drawMetropolis, findMetropolis, layoutMetropolis } from './metropolis';
 import { Mask, SpacingIndex } from './mask';
 import { drawSignposts, placeSignposts } from './signposts';
@@ -45,7 +46,7 @@ export type RenderOptions = {
   signposts?: boolean;
 };
 
-export type RenderStats = { labels: number; relief: number; settlements: number };
+export type RenderStats = { labels: number; relief: number; settlements: number; landmarks: number };
 
 /** Compose the complete map as a detached SVG element. */
 export function renderMap(
@@ -209,6 +210,8 @@ function* compose(data: MapData, measure: Measure, detail: Detail, options: Rend
   // (When a settlement stands at the centre, its mark already covers the home.)
   const home = marks.some((m) => m.home) ? null : homeBox(ctx);
   if (home) ctx.blocked.addBox(home);
+  yield stage('Raising castles, halls and inns…');
+  const landmarks = placeLandmarks(ctx, [...marks.filter((m) => !isDistrict(m)).map(markBox), ...(home ? [home] : [])]);
   yield stage('Finding the peaks…');
   const peaks = placePeaks(ctx);
   yield stage('Placing the names…');
@@ -217,10 +220,12 @@ function* compose(data: MapData, measure: Measure, detail: Detail, options: Rend
   // Arrows toward larger towns and cities beyond the edge, placed before names so names avoid them.
   const signposts = options.signposts === false ? [] : placeSignposts(ctx, classified.places, reserved);
   for (const s of signposts) reserved.push(...s.boxes);
-  const labels = placeLabels(ctx, marks, peaks, reserved);
-  // A hamlet whose name found no room is left out rather than drawn as a nameless cottage.
+  const labels = placeLabels(ctx, marks, peaks, reserved, landmarks);
+  // A hamlet whose name found no room is left out rather than drawn as a nameless cottage; so is a
+  // school or inn, which without its name is only a house.
   const named = new Set(labels.map((l) => l.text));
   const drawn = marks.filter((m) => m.place.rank !== 'hamlet' || m.home || named.has(m.place.name));
+  const shownLandmarks = landmarks.filter((l) => !needsName(l.kind) || named.has(landmarkName(l) ?? ''));
   // On rectangular maps the compass and scale sit over the land; keep symbols out from under them.
   for (const box of reserved) ctx.blocked.addBox(box);
   yield stage('Following the ridges…');
@@ -228,6 +233,7 @@ function* compose(data: MapData, measure: Measure, detail: Detail, options: Rend
   for (const g of relief) ctx.blocked.addBox(glyphBox(g.kind, g.x, g.y, g.size));
   const metropolisLabel = metropolis && layoutMetropolis(ctx, metropolis, [
     ...drawn.filter((m) => !isDistrict(m)).map(markBox),
+    ...shownLandmarks.map(landmarkBox),
     ...labels.map((l) => labelBox(l, measure)),
     ...relief.map((g) => glyphBox(g.kind, g.x, g.y, g.size)),
   ], relief);
@@ -239,11 +245,12 @@ function* compose(data: MapData, measure: Measure, detail: Detail, options: Rend
   // Beneath the settlement pictures and every other name.
   yield stage('Lettering towns and names…');
   if (metropolisLabel) drawMetropolis(layers.settlements, metropolisLabel);
+  drawLandmarks(layers.settlements, shownLandmarks);
   drawSettlements(ctx, layers.settlements, drawn);
   drawLabels(layers.labels, labels, ctx.id);
   yield stage('Lettering the title…');
   drawTitleAndCredit(ctx, layers.decorations, title);
   drawSignposts(layers.decorations, signposts);
 
-  return { svg, stats: { labels: labels.length, relief: relief.length, settlements: drawn.length } };
+  return { svg, stats: { labels: labels.length, relief: relief.length, settlements: drawn.length, landmarks: shownLandmarks.length } };
 }

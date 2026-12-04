@@ -295,6 +295,32 @@ const ROAD_CLASSES = new Set(['motorway', 'trunk', 'primary', 'secondary', 'tert
 const PLACE_CLASSES = new Set(['city', 'town', 'village', 'hamlet', 'suburb', 'neighbourhood']);
 const PARK_CLASSES = new Set(['national_park', 'nature_reserve', 'protected_area', 'state_park', 'wilderness_area']);
 
+/**
+ * The points of interest that have a place on an old map, by the drawing they get (see
+ * src/render/landmarks.ts). Everything else in the layer (shops, parking, bus stops…) is left out,
+ * as are kindergartens, hotels and courthouses: mostly preschools, chains and offices.
+ */
+function landmarkKind(cls: string | undefined, subclass: string | undefined): string | undefined {
+  switch (cls) {
+    case 'castle':
+      return subclass === 'ruins' ? 'ruins' : 'castle';
+    case 'town_hall':
+      return subclass === 'townhall' ? 'hall' : undefined;
+    case 'beer':
+      return subclass === 'pub' ? 'inn' : undefined;
+    case 'lodging':
+      return subclass === 'guest_house' || subclass === 'hostel' ? 'inn' : undefined;
+    case 'school':
+      return subclass === 'school' ? 'school' : undefined;
+    case 'place_of_worship':
+      return 'steeple';
+    case 'cemetery':
+      return 'barrows';
+    default:
+      return undefined;
+  }
+}
+
 /** Translate one tile feature, or return null for features the renderer does not draw. */
 function tagsFor(layer: string, p: Record<string, unknown>, type: number): Props | null {
   const s = (k: string) => (p[k] === undefined || p[k] === null ? undefined : String(p[k]));
@@ -343,6 +369,10 @@ function tagsFor(layer: string, p: Record<string, unknown>, type: number): Props
       return (type === 1 || isLine) && name ? { water_label: cls ?? 'lake', name } : null;
     case 'park':
       return isArea && name && cls && PARK_CLASSES.has(cls) ? { protected_area: cls, name } : null;
+    case 'poi': {
+      const landmark = type === 1 ? landmarkKind(cls, subclass) : undefined;
+      return landmark ? { landmark, name, rank: s('rank') } : null;
+    }
     default:
       return null;
   }

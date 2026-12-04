@@ -181,7 +181,7 @@ export function seedString(centre: Coordinates, shape: MapShape): string {
 }
 
 /** Bump when the cached feature data changes shape, so stale bundles are refetched. */
-export const MAP_CACHE_VERSION = 'v9';
+export const MAP_CACHE_VERSION = 'v10';
 
 export function mapCacheKey(centre: Coordinates, shape: MapShape): string {
   return `map:${MAP_CACHE_VERSION}:${shape.kind}:${seedString(centre, shape)}`;

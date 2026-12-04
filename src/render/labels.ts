@@ -7,6 +7,7 @@ import type { MapProjection, Point } from '../projection';
 import type { RenderContext } from './context';
 import { type Box, boxesOverlap, el, length, n, pointAlong, polyline, resample } from './dom';
 import { MIN_EDGE_PEAK, RIDGE_FOOTPRINT, type ReliefGlyph, glyphBox } from './relief';
+import { type Landmark, landmarkBox, landmarkName } from './landmarks';
 import { type SettlementMark, hasPicture, isDistrict, markBox } from './settlements';
 
 /** Water smaller than this (square px) is too small to carry a name at map scale. */
@@ -168,6 +169,7 @@ function buildCandidates(
   ctx: RenderContext,
   marks: SettlementMark[],
   peakGlyphs: Map<OsmFeature, ReliefGlyph>,
+  landmarks: Landmark[],
 ): Candidate[] {
   const out: Candidate[] = [];
   const { proj } = ctx;
@@ -185,6 +187,23 @@ function buildCandidates(
         ? { type: 'area', x: m.x, y: m.y }
         : { type: 'point', x: m.x, y: m.y, gap: m.radius + 4, box: markBox(m) },
       pictured: hasPicture(m.place.rank),
+    });
+  }
+
+  // Castles and ruins are named like villages, other buildings in a small italic hand. Every pictured
+  // building but barrows is named whenever there is room.
+  for (const l of landmarks) {
+    const text = landmarkName(l);
+    if (!text) continue;
+    const grand = l.kind === 'castle' || l.kind === 'ruins';
+    out.push({
+      text,
+      rank: l.kind === 'castle' ? 3.6 : l.kind === 'ruins' ? 3.9 : 6,
+      population: 0,
+      weight: 0,
+      style: grand ? { size: 18, italic: false, spacing: 0.3, fill: PALETTE.ink } : { size: 14, italic: true, spacing: 0.3, fill: PALETTE.ink },
+      anchor: { type: 'point', x: l.x, y: l.y, gap: l.radius + 4, box: landmarkBox(l) },
+      pictured: l.kind !== 'barrows',
     });
   }
 
@@ -616,10 +635,11 @@ export function placeLabels(
   marks: SettlementMark[],
   peakGlyphs: Map<OsmFeature, ReliefGlyph>,
   reserved: Box[],
+  landmarks: Landmark[] = [],
 ): PlacedLabel[] {
   const placed: PlacedLabel[] = [];
   const placedBoxes: Box[] = [...reserved];
-  const markBoxes = [...marks.filter((m) => !isDistrict(m)).map(markBox), ...[...peakGlyphs.values()].map((g) => glyphBox(g.kind, g.x, g.y, g.size))];
+  const markBoxes = [...marks.filter((m) => !isDistrict(m)).map(markBox), ...[...peakGlyphs.values()].map((g) => glyphBox(g.kind, g.x, g.y, g.size)), ...landmarks.map(landmarkBox)];
   const usedText = new Set<string>();
   const frame = labelFrame(ctx.proj);
   const maxLabels = maxNames(ctx.detail);
@@ -628,7 +648,7 @@ export function placeLabels(
   // The Names limit trims peaks, streams and other names; settlements the Settlements slider chose
   // to draw as pictures are always named, so no picture stands nameless.
   let counted = 0;
-  for (const candidate of buildCandidates(ctx, marks, peakGlyphs)) {
+  for (const candidate of buildCandidates(ctx, marks, peakGlyphs, landmarks)) {
     if (!candidate.pictured && counted >= maxLabels) continue;
     const c = { ...candidate, style: { ...candidate.style, size: candidate.style.size * scale } };
     const text = c.style.upper ? c.text.toLocaleUpperCase() : c.text;

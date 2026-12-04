@@ -1,7 +1,7 @@
 import { geoMercator, geoPath } from 'd3-geo';
 import { MAX_DETAIL } from './detail';
 import { FONT_FAMILY, type MapData } from './model';
-import { classify, type OsmFeature } from './osm';
+import { LANDMARK_KINDS, type LandmarkKind, classify, type OsmFeature } from './osm';
 import type { MapProjection, Point } from './projection';
 import type { RenderContext } from './render/context';
 import { el } from './render/dom';
@@ -9,6 +9,7 @@ import { Mask, SpacingIndex } from './render/mask';
 import { createRandom, hashString, mulberry32 } from './render/random';
 import { drawPeak, drawRelief, type PeakShape } from './render/relief';
 import { drawRoutes } from './render/routes';
+import { LANDMARK_RADIUS, drawLandmarks } from './render/landmarks';
 import { MARK_RADIUS, drawHome, drawSettlementIcon, type SettlementIcon } from './render/settlements';
 import { renderMap } from './render/svg';
 import { drawForestWash, drawOpenLand, drawTreeGlyph, type TreeKind } from './render/vegetation';
@@ -171,10 +172,10 @@ function trees(): void {
 
 function settlements(): void {
   const icons: Record<SettlementIcon, [string, number]> = {
-    castle: ['Castle', MARK_RADIUS.city],
+    walledCity: ['Walled city', MARK_RADIUS.city],
+    hillCity: ['Hill city', MARK_RADIUS.city],
     walledTown: ['Walled town', MARK_RADIUS.town],
     marketTown: ['Market town', MARK_RADIUS.town],
-    keep: ['Keep', MARK_RADIUS.town],
     chapel: ['Chapel', MARK_RADIUS.village],
     cottages: ['Cottages', MARK_RADIUS.village],
     watchtower: ['Watchtower', MARK_RADIUS.village],
@@ -185,6 +186,15 @@ function settlements(): void {
     drawSettlementIcon(card('settlement-specimens', name).layer, icon, 90, 49, radius, rng(`place:${icon}`));
   }
   drawHome(card('settlement-specimens', 'Home').layer, 90, 46, rng('home'));
+}
+
+function landmarks(): void {
+  const names: Record<LandmarkKind, string> = {
+    castle: 'Castle', ruins: 'Ruins', hall: 'Moot-hall', inn: 'Inn', school: 'School', steeple: 'Steeple', barrows: 'Barrows',
+  };
+  for (const kind of LANDMARK_KINDS) {
+    drawLandmarks(card('landmark-specimens', names[kind]).layer, [{ kind, x: 90, y: 49, radius: LANDMARK_RADIUS[kind] }]);
+  }
 }
 
 function relief(): void {
@@ -268,6 +278,7 @@ function routes(): void {
 async function renderGallery(): Promise<void> {
   trees();
   settlements();
+  landmarks();
   relief();
   land();
   water();

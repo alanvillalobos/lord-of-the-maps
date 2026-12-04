@@ -9,6 +9,9 @@ export type OsmFeature = Feature<Geometry, Props>;
 export type OpenLandKind = 'meadow' | 'farmland' | 'heath' | 'scrub' | 'orchard' | 'wetland';
 export type RoadClass = 'major' | 'minor' | 'street' | 'track';
 export type PlaceRank = 'city' | 'town' | 'village' | 'hamlet' | 'suburb' | 'neighbourhood';
+/** Buildings and grounds drawn as small pictures: castles, ruins, moot-halls, inns, schools, steeples, barrows. */
+export type LandmarkKind = 'castle' | 'ruins' | 'hall' | 'inn' | 'school' | 'steeple' | 'barrows';
+export const LANDMARK_KINDS: LandmarkKind[] = ['castle', 'ruins', 'hall', 'inn', 'school', 'steeple', 'barrows'];
 
 export type Place = {
   rank: PlaceRank;
@@ -34,6 +37,8 @@ export type Classified = {
   waterLabels: OsmFeature[];
   /** Named woods, heaths and protected areas, labelled but not drawn as outlines. */
   namedNatural: OsmFeature[];
+  /** Points of interest with a picture of their own, tagged `landmark` with their LandmarkKind. */
+  landmarks: OsmFeature[];
 };
 
 const PLACE_RANKS: PlaceRank[] = ['city', 'town', 'village', 'hamlet', 'suburb', 'neighbourhood'];
@@ -60,6 +65,7 @@ export function classify(collection: FeatureCollection): Classified {
     ridges: [],
     waterLabels: [],
     namedNatural: [],
+    landmarks: [],
   };
 
   for (const raw of collection.features) {
@@ -89,6 +95,7 @@ export function classify(collection: FeatureCollection): Classified {
     if (railway === 'rail' && isLine(f)) out.railways.push(f);
     if (natural === 'peak' && f.geometry.type === 'Point') out.peaks.push(f);
     if (natural === 'ridge' && isLine(f)) out.ridges.push(f);
+    if (p.landmark && (LANDMARK_KINDS as string[]).includes(p.landmark) && f.geometry.type === 'Point') out.landmarks.push(f);
     if (p.water_label && p.name && (f.geometry.type === 'Point' || isLine(f))) out.waterLabels.push(f);
     if (p.name && isArea(f) && (p.protected_area || natural === 'wood' || landuse === 'forest' ||
       natural === 'heath' || natural === 'wetland' || natural === 'scrub')) {
@@ -117,6 +124,9 @@ export function classify(collection: FeatureCollection): Classified {
   });
   return out;
 }
+
+/** Castles and ruins: drawn on maps of any size and at any Settlements stop. */
+export const isStronghold = (kind: string | undefined) => kind === 'castle' || kind === 'ruins';
 
 export function roadClass(highway: string | undefined): string | undefined {
   return highway?.replace(/_link$/, '');

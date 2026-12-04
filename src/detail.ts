@@ -1,4 +1,4 @@
-import { type Classified, type OsmFeature, type PlaceRank, roadClass } from './osm';
+import { type Classified, type OsmFeature, type PlaceRank, isStronghold, roadClass } from './osm';
 import type { MapProjection } from './projection';
 
 /**
@@ -204,5 +204,7 @@ export function applyDetail(osm: Classified, detail: Detail, proj: MapProjection
     places,
     peaks: osm.peaks,
     namedNatural: detail.forests >= 2 ? osm.namedNatural : [],
+    // Castles and ruins are rare enough to draw at every stop; other landmarks from Towns & villages on.
+    landmarks: osm.landmarks.filter((f) => detail.settlements >= 2 || isStronghold(f.properties.landmark)),
   };
 }

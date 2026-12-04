@@ -246,7 +246,7 @@ function restorePreview(): void {
 }
 
 function summary(data: MapData, stats: RenderStats): string {
-  return `${data.request.displayName} — ${stats.settlements} settlements, ${stats.relief} hills and peaks, ${stats.labels} names.`;
+  return `${data.request.displayName} — ${stats.settlements} settlements, ${stats.landmarks} landmarks, ${stats.relief} hills and peaks, ${stats.labels} names.`;
 }
 
 // ---------------------------------------------------------------------------------------------
