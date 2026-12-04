@@ -9,6 +9,7 @@ import { type Box, boxesOverlap, el, length, n, pointAlong, polyline, resample }
 import { MIN_EDGE_PEAK, RIDGE_FOOTPRINT, type ReliefGlyph, glyphBox } from './relief';
 import { type Landmark, landmarkBox, landmarkName } from './landmarks';
 import { type SettlementMark, hasPicture, iconRank, isDistrict, markBox } from './settlements';
+import { groupAcrossTiles } from './water';
 
 /** Water smaller than this (square px) is too small to carry a name at map scale. */
 const MIN_NAMED_WATER_AREA = 1500;
@@ -301,6 +302,15 @@ function buildCandidates(
 
   // Vector tiles name lakes, bays and seas with separate points that carry no size. Each name is
   // sized by the drawn water it sits in; names over no visible water (pools, museums) are skipped.
+  // Water cut at tile edges is measured whole: a piece's area alone understates a big lake, but a
+  // pond that merely straddles a tile edge must not be lettered like one.
+  const waterArea = new Map<Feature, number>();
+  if (ctx.osm.waterLabels.length) {
+    for (const group of groupAcrossTiles(ctx, ctx.osm.waterAreas)) {
+      const total = group.reduce((sum, w) => sum + area(w), 0);
+      for (const w of group) waterArea.set(w, total);
+    }
+  }
   for (const f of ctx.osm.waterLabels) {
     if (f.geometry.type !== 'Point') {
       // A centre line through a lake: set the name along it, sized to the lake. On smaller-scale
@@ -344,16 +354,15 @@ function buildCandidates(
     if (!container) continue;
     const sea = cls === 'ocean' || cls === 'sea';
     const inlet = cls === 'bay' || cls === 'strait' || cls === 'lagoon';
-    // Tile pieces of large water are cut at tile edges, so a piece's area understates the whole.
-    const waterArea = container.properties.tile_piece === 'yes' ? Infinity : area(container);
-    if (!sea && !inlet && waterArea < MIN_NAMED_WATER_AREA) continue;
+    const size = waterArea.get(container) ?? area(container);
+    if (!sea && !inlet && size < MIN_NAMED_WATER_AREA) continue;
     out.push({
       text: f.properties.name!,
-      rank: sea ? 1.5 : inlet ? 5 : waterArea >= 40000 ? 2.5 : waterArea >= 8000 ? 4.5 : 7,
+      rank: sea ? 1.5 : inlet ? 5 : size >= 40000 ? 2.5 : size >= 8000 ? 4.5 : 7,
       population: 0,
-      weight: Number.isFinite(waterArea) ? waterArea : 1e9,
+      weight: size,
       style: {
-        size: sea ? 32 : inlet ? 18 : Math.max(15, Math.min(30, Math.sqrt(Math.min(waterArea, 90000)) / 10)),
+        size: sea ? 32 : inlet ? 18 : Math.max(15, Math.min(30, Math.sqrt(Math.min(size, 90000)) / 10)),
         italic: true,
         spacing: sea ? 6 : 2,
         fill: PALETTE.inkSoft,
