@@ -27,7 +27,7 @@ export const LAYERS: Record<DetailKey, Layer> = {
   mountains: {
     label: 'Mountains',
     standard: 2,
-    stops: ['Summits', 'Ranges', 'Highlands'],
+    stops: ['Summits', 'Ranges', 'Most peaks'],
   },
   forests: {
     label: 'Forests & fields',
