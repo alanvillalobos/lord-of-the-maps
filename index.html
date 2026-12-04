@@ -11,8 +11,8 @@
   <body>
     <main class="app">
       <section class="panel" aria-labelledby="app-title">
-        <h1 id="app-title">Fantasy Map Generator</h1>
-        <p class="lede">Chart any real place as an engraved map of an old realm. Everything is drawn in your browser.</p>
+        <h1 id="app-title">Fantasy Map</h1>
+        <p class="lede">Everything is drawn in your browser.</p>
 
         <form id="map-form" novalidate>
           <fieldset class="modes">
@@ -65,9 +65,9 @@
           </div>
 
           <fieldset class="detail">
-            <legend>Detail</legend>
+            <legend class="visually-hidden">Detail</legend>
             <div class="slider overall">
-              <label for="detail-all">Overall</label>
+              <label for="detail-all">Detail</label>
               <input id="detail-all" type="range" min="1" max="5" step="1" value="3" />
               <output id="detail-all-value" for="detail-all">Medium</output>
             </div>

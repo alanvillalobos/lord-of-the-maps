@@ -33,7 +33,7 @@ Pushing to `main` runs [.github/workflows/deploy.yml](.github/workflows/deploy.y
 
 ## Detail
 
-The **Overall** slider (Sparse → Full, default Medium) moves six per-layer sliders together, and each layer can then be adjusted on its own:
+The **Detail** slider (Sparse → Full, default Medium) moves six per-layer sliders together, and each layer can then be adjusted on its own:
 
 | Slider | Full (5) | Sparse (1) |
 |---|---|---|

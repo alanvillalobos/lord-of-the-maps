@@ -133,6 +133,16 @@ label {
   text-align: right;
 }
 
+/* Read by screen readers, not shown: the Detail slider's own label names the group on screen. */
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
 .slider.overall label,
 .slider.overall output {
   font-size: 1.05rem;
