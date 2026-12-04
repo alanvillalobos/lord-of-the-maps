@@ -6,7 +6,7 @@ import type { OsmFeature } from '../osm';
 import type { MapProjection, Point } from '../projection';
 import type { RenderContext } from './context';
 import { type Box, boxesOverlap, el, length, n, pointAlong, polyline, resample } from './dom';
-import { MIN_EDGE_PEAK, type ReliefGlyph, glyphBox } from './relief';
+import { MIN_EDGE_PEAK, RIDGE_FOOTPRINT, type ReliefGlyph, glyphBox } from './relief';
 import { type SettlementMark, hasPicture, isDistrict, markBox } from './settlements';
 
 /** Water smaller than this (square px) is too small to carry a name at map scale. */
@@ -30,12 +30,14 @@ type Anchor =
   /** `box`: the symbol's footprint; the name is set just outside it rather than `gap` from the point. */
   | { type: 'point'; x: number; y: number; gap: number; box?: Box }
   | { type: 'area'; x: number; y: number }
-  /** `curve`: the name bends along the line (rivers); otherwise it is set straight beside it. */
   /**
    * `curve`: the name bends along the line (rivers); otherwise it is set straight beside it.
    * `fallback`: where to centre the name, set horizontally, when the line is too short for it.
+   * `clearOf`: the space each symbol along the line takes around its point (a ridge's mountains);
+   * the lettering is set clear of it, and kept that clear of every line in `keepOff` (every piece
+   * of a ridge, which may bend or come in parts).
    */
-  | { type: 'line'; points: Point[]; curve?: boolean; fallback?: Point };
+  | { type: 'line'; points: Point[]; curve?: boolean; fallback?: Point; clearOf?: Box; keepOff?: Point[][] };
 
 type Candidate = {
   text: string;
@@ -85,6 +87,15 @@ export function longestLine(features: OsmFeature[], ctx: RenderContext): Point[]
     }
   }
   return best;
+}
+
+/** Every line of the features, projected. */
+function allLines(features: OsmFeature[], ctx: RenderContext): Point[][] {
+  return features.flatMap((f) => {
+    const parts: Position[][] =
+      f.geometry.type === 'LineString' ? [f.geometry.coordinates] : f.geometry.type === 'MultiLineString' ? f.geometry.coordinates : [];
+    return parts.map((part) => part.map(([lon, lat]) => ctx.proj.project(lon, lat)));
+  });
 }
 
 /** Distance from a point to a polyline. */
@@ -239,7 +250,7 @@ function buildCandidates(
     });
   }
 
-  // Ridges are named along their line, like rivers.
+  // Ridges are named along their line, bending with it like rivers, but beside the range rather than over it.
   const ridgesByName = new Map<string, OsmFeature[]>();
   for (const f of ctx.osm.ridges) {
     const name = f.properties.name;
@@ -254,7 +265,7 @@ function buildCandidates(
       population: 0,
       weight: length(points),
       style: { size: 15, italic: true, spacing: 2, fill: PALETTE.inkSoft },
-      anchor: { type: 'line', points },
+      anchor: { type: 'line', points, curve: true, clearOf: RIDGE_FOOTPRINT, keepOff: allLines(features, ctx) },
     });
   }
 
@@ -403,42 +414,82 @@ function maxBend(points: Point[], span: number): number {
 }
 
 /**
- * Names that bend with a river, as on old hand-lettered maps. A stretch of the
- * river a little longer than the name is smoothed, oriented to read left to right and offset to one
- * bank; stretches that bend too sharply for lettering are skipped.
+ * Names that bend with a river or ridge, as on old hand-lettered maps. A stretch of the line a
+ * little longer than the name is smoothed, oriented to read left to right and offset to one side;
+ * stretches that bend too sharply for lettering are skipped. With `clearOf` (a ridge), the
+ * lettering is set clear of the symbols along the line and kept off every line in `keepOff`.
  */
-function curvedAttempts(points: Point[], w: number, size: number, ascent: number, descent: number, ctx: RenderContext): Attempt[] {
+function curvedAttempts(
+  points: Point[],
+  w: number,
+  size: number,
+  ascent: number,
+  descent: number,
+  ctx: RenderContext,
+  clearOf?: Box,
+  keepOff?: Point[][],
+): Attempt[] {
   const total = length(points);
   const span = w * 1.25;
   if (total < span) return [];
   const step = Math.max(3, size * 0.3);
   const gap = size * 0.3;
+  const half = (ascent + descent) / 2;
+  const lift = (ascent - descent) / 2;
   const out: Attempt[] = [];
   for (const [t, side] of [[0.5, 1], [0.5, -1], [0.33, 1], [0.67, -1], [0.33, -1], [0.67, 1], [0.2, 1], [0.8, -1]] as const) {
     const centre = total * t;
     if (centre - span / 2 < 0 || centre + span / 2 > total) continue;
-    let centreLine = smooth(resample(slice(points, centre - span / 2, centre + span / 2), step), Math.round(size / step), 3);
+    // A ridge line wiggles more than a river's course, and its name sits further off it, where
+    // every wiggle would be magnified: smooth it harder.
+    const radius = Math.round((clearOf ? size * 2.5 : size) / step);
+    let centreLine = smooth(resample(slice(points, centre - span / 2, centre + span / 2), step), radius, 3);
     if (centreLine.length < 4) continue;
     if (centreLine[centreLine.length - 1][0] < centreLine[0][0]) centreLine = centreLine.reverse();
     // Lettering on a tight bend crowds on one side and splays on the other.
     if (maxBend(centreLine, Math.max(1, Math.round(size / step))) > 0.45) continue;
     if (maxBend(centreLine, centreLine.length - 2) > 1.2) continue;
-    // Below the river the baseline sits a full letter height off; above it, just clear of the line.
-    const baseline = offsetLine(centreLine, side > 0 ? gap + ascent : -(gap + descent));
-    const baseLength = length(baseline);
+
+    // Below the line the baseline sits a full letter height off; above it, just clear of the line.
+    // Beside a ridge, the lettering also clears the mountains' reach on that side.
+    let clear = gap;
+    if (clearOf) {
+      const [a, b] = [centreLine[0], centreLine[centreLine.length - 1]];
+      const angle = Math.atan2(b[1] - a[1], b[0] - a[0]);
+      const nx = -Math.sin(angle) * side;
+      const ny = Math.cos(angle) * side;
+      clear = Math.max(nx * clearOf.x0, nx * clearOf.x1) + Math.max(ny * clearOf.y0, ny * clearOf.y1) + 2;
+    }
+    const build = (extra: number) => {
+      const baseline = offsetLine(centreLine, side > 0 ? clear + extra + ascent : -(clear + extra + descent));
+      const baseLength = length(baseline);
+      // Footprint: overlapping squares along the lettered part of the baseline, lifted to mid-height.
+      const boxes: Box[] = [];
+      for (let d = (baseLength - w) / 2; d <= (baseLength + w) / 2 + 0.01; d += half) {
+        const { p, dx, dy } = pointAlong(baseline, Math.min(Math.max(d, 0), baseLength));
+        const cx = p[0] + dy * lift;
+        const cy = p[1] - dx * lift;
+        boxes.push({ x0: cx - half, y0: cy - half, x1: cx + half, y1: cy + half });
+      }
+      return { baseline, baseLength, boxes };
+    };
+
+    let extra = 0;
+    let at = build(extra);
+    if (clearOf && keepOff) {
+      // Where the lettering comes too near any part of the ridge, move it further out, up to the
+      // range's own reach again, rather than give up on the spot.
+      const shortfall = () => Math.max(0, ...keepOff.flatMap((line) =>
+        at.boxes.map((b) => clear + half - distanceToLine((b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2, line))));
+      for (let i = 0; i < 4 && shortfall() > 0.5; i++) {
+        extra += shortfall() + 2;
+        at = build(extra);
+      }
+      if (shortfall() > 0.5 || extra > clear) continue;
+    }
+    const { baseline, baseLength, boxes } = at;
     if (baseLength < w * 1.02) continue;
     if (!baseline.every(([x, y]) => ctx.proj.inside(x, y, size * 0.4))) continue;
-
-    // Footprint: overlapping squares along the lettered part of the baseline, lifted to mid-height.
-    const half = (ascent + descent) / 2;
-    const lift = (ascent - descent) / 2;
-    const boxes: Box[] = [];
-    for (let d = (baseLength - w) / 2; d <= (baseLength + w) / 2 + 0.01; d += half) {
-      const { p, dx, dy } = pointAlong(baseline, Math.min(d, baseLength));
-      const cx = p[0] + dy * lift;
-      const cy = p[1] - dx * lift;
-      boxes.push({ x0: cx - half, y0: cy - half, x1: cx + half, y1: cy + half });
-    }
     const box = {
       x0: Math.min(...boxes.map((b) => b.x0)),
       y0: Math.min(...boxes.map((b) => b.y0)),
@@ -499,7 +550,7 @@ function attempts(c: Candidate, w: number, ctx: RenderContext): Attempt[] {
   if (c.anchor.type === 'area') return areaAttempts(c.anchor.x, c.anchor.y);
 
   const { points, fallback } = c.anchor;
-  if (c.anchor.curve) return curvedAttempts(points, w, size, ascent, descent, ctx);
+  if (c.anchor.curve) return curvedAttempts(points, w, size, ascent, descent, ctx, c.anchor.clearOf, c.anchor.keepOff);
   const total = length(points);
   if (total < w * 1.15) return fallback ? areaAttempts(fallback[0], fallback[1]) : [];
   const out: Attempt[] = [];
@@ -512,14 +563,14 @@ function attempts(c: Candidate, w: number, ctx: RenderContext): Attempt[] {
     if (angle > Math.PI / 2) angle -= Math.PI;
     if (angle < -Math.PI / 2) angle += Math.PI;
     const mid = pointAlong(points, centre).p;
+    const hh = (ascent + descent) / 2;
+    const hw = w / 2;
     const offset = size * 0.75 * side;
     const cx = mid[0] - Math.sin(angle) * offset;
     const cy = mid[1] + Math.cos(angle) * offset;
     if (!ctx.proj.inside(cx, cy, w / 2)) continue;
 
     // Axis-aligned bounds of the rotated label rectangle.
-    const hw = w / 2;
-    const hh = (ascent + descent) / 2;
     const cos = Math.abs(Math.cos(angle));
     const sin = Math.abs(Math.sin(angle));
     const ex = hw * cos + hh * sin;
@@ -528,11 +579,29 @@ function attempts(c: Candidate, w: number, ctx: RenderContext): Attempt[] {
       x: cx - hw,
       y: cy + (ascent - descent) / 2,
       box: { x0: cx - ex, y0: cy - ey, x1: cx + ex, y1: cy + ey },
+      // A slanted name's bounds take in a wide margin of map around it: the footprint is
+      // overlapping squares along the lettering instead, as for curved names.
+      boxes: alongBoxes(cx, cy, angle, hw, hh),
       rotation: { angle: (angle * 180) / Math.PI, cx, cy },
     });
   }
   // A crowded lake line can still take its name centred on the lake.
   return fallback ? [...out, ...areaAttempts(fallback[0], fallback[1])] : out;
+}
+
+/** Overlapping squares of side 2·hh along a label of half-width hw centred on (cx, cy) at `angle`. */
+function alongBoxes(cx: number, cy: number, angle: number, hw: number, hh: number): Box[] {
+  const dx = Math.cos(angle);
+  const dy = Math.sin(angle);
+  const boxes: Box[] = [];
+  for (let d = -hw + hh; ; d += hh) {
+    const t = Math.min(d, hw - hh);
+    const x = cx + dx * t;
+    const y = cy + dy * t;
+    boxes.push({ x0: x - hh, y0: y - hh, x1: x + hh, y1: y + hh });
+    if (t >= hw - hh) break;
+  }
+  return boxes;
 }
 
 const inside = (inner: Box, outer: Box) =>

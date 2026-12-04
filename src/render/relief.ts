@@ -19,8 +19,17 @@ const RIDGE_MOUNTAIN = 38;
 const HILL = 27;
 /** Only peaks at least this tall get a solid-inked east face; the rest are hatched. */
 const SOLID_FACE_HEIGHT = 46;
+/**
+ * The space the largest ridge mountain takes up around its point on the ridge line. Ridge names are
+ * set clear of it, so the range runs unbroken beside its name.
+ */
+export const RIDGE_FOOTPRINT = glyphBoxAt('mountain', RIDGE_MOUNTAIN * 1.15);
 /** Ridge glyphs sit this fraction of the mountain spacing apart, so ranges overlap. */
 const RANGE_PACKING = 0.6;
+
+function glyphBoxAt(kind: ReliefGlyph['kind'], size: number): Box {
+  return glyphBox(kind, 0, 0, size);
+}
 
 export function glyphBox(kind: ReliefGlyph['kind'], x: number, y: number, size: number): Box {
   if (kind === 'mountain') {
