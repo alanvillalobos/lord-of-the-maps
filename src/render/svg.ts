@@ -4,7 +4,7 @@ import { FONT_FAMILY, MapError, type MapData } from '../model';
 import { classify } from '../osm';
 import { createProjection } from '../projection';
 import type { RenderContext } from './context';
-import { decorationBoxes, drawDecorations, layoutTitle } from './decorations';
+import { decorationBoxes, drawFrame, drawTitleAndCredit, layoutTitle } from './decorations';
 import { SVG_NS, el } from './dom';
 import { drawLabels, labelBox, labelFrame, placeLabels } from './labels';
 import { drawMetropolis, findMetropolis, layoutMetropolis } from './metropolis';
@@ -62,16 +62,23 @@ export function renderMap(
 }
 
 /**
- * The same as `renderMap`, but in stages: before each one it names the stage (as a progress line
- * such as "Following the ridges…") and waits on `pause`, so the page can show the name and repaint
- * between stages instead of freezing for the whole render.
+ * A point between stages of rendering: the stage about to run, named as a progress line such as
+ * "Following the ridges…", and the map so far, whose layers fill in as the stages run. `blank`
+ * until the parchment is down, so there is nothing yet worth showing.
+ */
+export type RenderStage = { label: string; svg: SVGSVGElement; blank: boolean };
+
+/**
+ * The same as `renderMap`, but in stages: before each one it hands `onStage` the stage and waits on
+ * `pause`, so the page can show the stage's name, and the map so far if it shows the SVG, and repaint
+ * between stages instead of freezing for the whole render. The SVG is the same element every stage.
  */
 export async function renderMapInStages(
   data: MapData,
   measure: Measure,
   detail: Detail,
   options: RenderOptions,
-  onStage: (stage: string) => void,
+  onStage: (stage: RenderStage) => void,
   pause: () => Promise<void>,
 ): Promise<{ svg: SVGSVGElement; stats: RenderStats }> {
   const steps = renderSteps(data, measure, detail, options);
@@ -83,7 +90,7 @@ export async function renderMapInStages(
   }
 }
 
-type RenderSteps = Generator<string, { svg: SVGSVGElement; stats: RenderStats }, void>;
+type RenderSteps = Generator<RenderStage, { svg: SVGSVGElement; stats: RenderStats }, void>;
 
 function* renderSteps(data: MapData, measure: Measure, detail: Detail, options: RenderOptions): RenderSteps {
   try {
@@ -95,9 +102,7 @@ function* renderSteps(data: MapData, measure: Measure, detail: Detail, options: 
 }
 
 function* compose(data: MapData, measure: Measure, detail: Detail, options: RenderOptions): RenderSteps {
-  yield 'Sorting the surveyors’ notes…';
   const prefix = `fm${++renderCount}-`;
-  const classified = classify(data.features);
   const proj = createProjection(data);
   const { width, height } = proj;
   const svg = document.createElementNS(SVG_NS, 'svg');
@@ -109,6 +114,11 @@ function* compose(data: MapData, measure: Measure, detail: Detail, options: Rend
   svg.setAttribute('role', 'img');
   svg.setAttribute('aria-label', `Fantasy map of ${data.request.displayName}`);
   const defs = el('defs', {}, svg);
+  let blank = true;
+  const stage = (label: string): RenderStage => ({ label, svg, blank });
+
+  yield stage('Sorting the surveyors’ notes…');
+  const classified = classify(data.features);
 
   const ctx: RenderContext = {
     data,
@@ -168,34 +178,40 @@ function* compose(data: MapData, measure: Measure, detail: Detail, options: Rend
   el('feDisplacementMap', { in: 'SourceGraphic', in2: 'tremor', scale: 3.2, xChannelSelector: 'R', yChannelSelector: 'G' }, pen);
   for (const name of ['water', 'waterways', 'routes'] as const) layers[name].setAttribute('filter', `url(#${penId})`);
 
-  yield 'Stretching the parchment…';
+  yield stage('Stretching the parchment…');
   drawParchment(ctx, layers.parchment);
+  blank = false;
+
+  // The frame goes in early, so a map drawn live has its border, compass and scale from the
+  // start; it sits in the top layer, so it still ends up above everything drawn after it.
+  yield stage('Ruling the border, compass and scale…');
+  drawFrame(ctx, layers.decorations);
 
   const waterPaths = waterMaskPaths(ctx);
   ctx.blocked.paint(waterPaths);
   ctx.water.paint(waterPaths);
 
-  yield 'Washing in fields and forests…';
+  yield stage('Washing in fields and forests…');
   drawOpenLand(ctx, layers['land-use']);
   const forestPath = drawForestWash(ctx, layers['forest-wash']);
-  yield 'Filling lakes and seas…';
+  yield stage('Filling lakes and seas…');
   drawWaterAreas(ctx, layers.water);
-  yield 'Tracing the rivers…';
+  yield stage('Tracing the rivers…');
   drawWaterways(ctx, layers.waterways);
-  yield 'Laying the roads…';
+  yield stage('Laying the roads…');
   drawRoutes(ctx, layers.routes);
 
   // Placement order: settlements, then peaks, then names (clear of both), then ridge mountains and
   // trees in the space that is left.
-  yield 'Founding the settlements…';
+  yield stage('Founding the settlements…');
   const marks = placeSettlements(ctx);
   // The home mark at the centre keeps names, mountains and trees clear of it.
   // (When a settlement stands at the centre, its mark already covers the home.)
   const home = marks.some((m) => m.home) ? null : homeBox(ctx);
   if (home) ctx.blocked.addBox(home);
-  yield 'Finding the peaks…';
+  yield stage('Finding the peaks…');
   const peaks = placePeaks(ctx);
-  yield 'Placing the names…';
+  yield stage('Placing the names…');
   const title = layoutTitle(ctx, classified.places);
   const reserved = [title.box, ...decorationBoxes(ctx), ...(home ? [home] : [])];
   // Arrows toward larger towns and cities beyond the edge, placed before names so names avoid them.
@@ -207,7 +223,7 @@ function* compose(data: MapData, measure: Measure, detail: Detail, options: Rend
   const drawn = marks.filter((m) => m.place.rank !== 'hamlet' || m.home || named.has(m.place.name));
   // On rectangular maps the compass and scale sit over the land; keep symbols out from under them.
   for (const box of reserved) ctx.blocked.addBox(box);
-  yield 'Following the ridges…';
+  yield stage('Following the ridges…');
   const relief = [...peaks.values(), ...placeRidges(ctx, peaks)];
   for (const g of relief) ctx.blocked.addBox(glyphBox(g.kind, g.x, g.y, g.size));
   const metropolisLabel = metropolis && layoutMetropolis(ctx, metropolis, [
@@ -216,17 +232,17 @@ function* compose(data: MapData, measure: Measure, detail: Detail, options: Rend
     ...relief.map((g) => glyphBox(g.kind, g.x, g.y, g.size)),
   ], relief);
 
-  yield 'Raising hills and mountains…';
+  yield stage('Raising hills and mountains…');
   drawRelief(ctx, layers.relief, relief);
-  yield 'Planting the trees…';
+  yield stage('Planting the trees…');
   drawTrees(ctx, layers.trees, forestPath, relief);
   // Beneath the settlement pictures and every other name.
-  yield 'Lettering towns and names…';
+  yield stage('Lettering towns and names…');
   if (metropolisLabel) drawMetropolis(layers.settlements, metropolisLabel);
   drawSettlements(ctx, layers.settlements, drawn);
   drawLabels(layers.labels, labels, ctx.id);
-  yield 'Adding the title and compass…';
-  drawDecorations(ctx, layers.decorations, title);
+  yield stage('Lettering the title…');
+  drawTitleAndCredit(ctx, layers.decorations, title);
   drawSignposts(layers.decorations, signposts);
 
   return { svg, stats: { labels: labels.length, relief: relief.length, settlements: drawn.length } };

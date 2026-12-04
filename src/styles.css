@@ -403,3 +403,8 @@ button.filling:disabled {
     width: 100%;
   }
 }
+
+/* A new map being drawn live stays at full strength while its layers fill in. */
+.preview.busy svg.live {
+  opacity: 1;
+}

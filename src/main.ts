@@ -182,8 +182,21 @@ function setBusy(value: boolean): void {
 const nextFrame = () => new Promise<void>((resolve) => requestAnimationFrame(() => setTimeout(resolve, 0)));
 
 
-/** Render with the current detail settings and swap the preview only once the new map is complete. */
-async function draw(data: MapData): Promise<void> {
+/** Put a map in the preview, fitted to its aspect ratio and as large as the window allows. */
+function showMap(svg: SVGSVGElement): void {
+  preview.replaceChildren(svg);
+  preview.classList.add('has-map');
+  const ratio = svg.width.baseVal.value / svg.height.baseVal.value;
+  preview.style.aspectRatio = String(ratio);
+  preview.style.width = `min(100%, calc((100vh - 48px) * ${ratio.toFixed(4)}))`;
+}
+
+/**
+ * Render with the current detail settings. `live` draws the new map in the preview layer by layer
+ * as it is inked (for a new map); otherwise the preview swaps only once the new map is complete
+ * (for a redraw, where watching the whole map rebuild after each tweak would be tiresome).
+ */
+async function draw(data: MapData, live = false): Promise<void> {
   setProgress('Inking the map…');
   await fontsReady;
   // Each stage of inking blocks the page, so the fill is set running towards the end before it
@@ -198,18 +211,38 @@ async function draw(data: MapData): Promise<void> {
     measure,
     parseDetail(values),
     { winter: values.winter, signposts: values.signposts },
-    setProgress,
+    (stage) => {
+      setProgress(stage.label);
+      if (live && !stage.blank && !stage.svg.isConnected) {
+        stage.svg.classList.add('live');
+        showMap(stage.svg);
+      }
+    },
     nextFrame,
-  );
+  ).catch((error: unknown) => {
+    // A live map that failed partway: put the previous map (or the empty preview) back.
+    if (live) restorePreview();
+    throw error;
+  });
   inkTime.record(performance.now() - started, size);
-  preview.replaceChildren(svg);
-  preview.classList.add('has-map');
-  // Fit the preview to the map's aspect ratio, as large as the window allows.
-  const ratio = svg.width.baseVal.value / svg.height.baseVal.value;
-  preview.style.aspectRatio = String(ratio);
-  preview.style.width = `min(100%, calc((100vh - 48px) * ${ratio.toFixed(4)}))`;
+  svg.classList.remove('live');
+  showMap(svg);
   current = { svg, data };
   setProgress(summary(data, stats));
+}
+
+/** The preview as it was before a live drawing: the current map, or the placeholder. */
+let previousPreview: { children: Node[]; className: string; style: string } | null = null;
+
+function savePreview(): void {
+  previousPreview = { children: [...preview.childNodes], className: preview.className, style: preview.style.cssText };
+}
+
+function restorePreview(): void {
+  if (!previousPreview) return;
+  preview.replaceChildren(...previousPreview.children);
+  preview.className = previousPreview.className;
+  preview.style.cssText = previousPreview.style;
 }
 
 function summary(data: MapData, stats: RenderStats): string {
@@ -267,7 +300,8 @@ async function generate(): Promise<void> {
     computeBounds(centre, input.shape); // validate before any network traffic
 
     const data = await loadMapData({ centre, shape: input.shape, displayName, place, pinpoint });
-    await draw(data);
+    savePreview();
+    await draw(data, true);
     createFill.finish();
   } catch (error) {
     createFill.cancel();

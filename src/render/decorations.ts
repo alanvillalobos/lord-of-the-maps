@@ -313,11 +313,16 @@ function drawCompass(ctx: RenderContext, layer: SVGGElement): void {
 }
 
 /** Layer 13: border, map rim, title, scale, compass and attribution. */
-export function drawDecorations(ctx: RenderContext, layer: SVGGElement, title: TitleLayout): void {
+/** The map's furniture that needs no placement: rim, border, scale bar and compass. */
+export function drawFrame(ctx: RenderContext, layer: SVGGElement): void {
   drawRim(ctx, layer);
   drawBorder(ctx, layer);
   drawScaleBar(ctx, layer);
   drawCompass(ctx, layer);
+}
+
+/** The title cartouche and the data credit, once names have been placed around the title. */
+export function drawTitleAndCredit(ctx: RenderContext, layer: SVGGElement, title: TitleLayout): void {
   drawTitle(ctx, layer, title);
   const credit = attributionLayout(ctx);
   const attribution = el('text', {
