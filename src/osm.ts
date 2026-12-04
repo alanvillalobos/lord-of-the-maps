@@ -7,7 +7,7 @@ export type OsmFeature = Feature<Geometry, Props>;
 // Classification into the renderer's thematic layers.
 
 export type OpenLandKind = 'meadow' | 'farmland' | 'heath' | 'scrub' | 'orchard' | 'wetland';
-export type RoadClass = 'major' | 'minor' | 'track';
+export type RoadClass = 'major' | 'minor' | 'street' | 'track';
 export type PlaceRank = 'city' | 'town' | 'village' | 'hamlet' | 'suburb' | 'neighbourhood';
 
 export type Place = {
@@ -37,8 +37,10 @@ export type Classified = {
 };
 
 const PLACE_RANKS: PlaceRank[] = ['city', 'town', 'village', 'hamlet', 'suburb', 'neighbourhood'];
-const MAJOR = new Set(['motorway', 'trunk', 'primary']);
-const MINOR = new Set(['secondary', 'tertiary', 'unclassified', 'residential']);
+// The drawn classes match the Roads slider's stops (src/detail.ts): highroads, roads, lanes, then tracks.
+const MAJOR = new Set(['motorway', 'trunk', 'primary', 'secondary']);
+const MINOR = new Set(['tertiary', 'unclassified']);
+const STREET = new Set(['residential']);
 const TRACK = new Set(['track', 'path']);
 
 const isArea = (f: OsmFeature) => f.geometry.type === 'Polygon' || f.geometry.type === 'MultiPolygon';
@@ -50,7 +52,7 @@ export function classify(collection: FeatureCollection): Classified {
     waterways: { river: [], canal: [], stream: [] },
     forests: [],
     openLand: { meadow: [], farmland: [], heath: [], scrub: [], orchard: [], wetland: [] },
-    roads: { major: [], minor: [], track: [] },
+    roads: { major: [], minor: [], street: [], track: [] },
     railways: [],
     places: [],
     beyond: [],
@@ -81,6 +83,7 @@ export function classify(collection: FeatureCollection): Classified {
     if (highway && isLine(f)) {
       if (MAJOR.has(highway)) out.roads.major.push(f);
       else if (MINOR.has(highway)) out.roads.minor.push(f);
+      else if (STREET.has(highway)) out.roads.street.push(f);
       else if (TRACK.has(highway)) out.roads.track.push(f);
     }
     if (railway === 'rail' && isLine(f)) out.railways.push(f);

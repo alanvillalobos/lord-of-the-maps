@@ -8,7 +8,7 @@ import { MAX_RADIUS_MI, MAX_SIDE_MI, MIN_RADIUS_MI, MIN_SIDE_MI } from './model'
  * one short base64url token, `s`, left out when every setting is at its default:
  *
  *   ?address=Keswick&s=EaZaA            a 4-mile circle, every other setting at its default
- *   ?lat=54.6&lon=-3.13&s=m4oWqM        a 12 × 9 mile rectangle at Full detail, no railways, no home
+ *   ?lat=54.6&lon=-3.13&s=m4oeqM        a 12 × 9 mile rectangle at Full detail, no railways, no home
  *
  * Bits, most significant first: shape (1: rectangle); the radius, or the width then the height,
  * in tenths of a mile above the minimum (8 bits, or 9 + 9); each detail layer's stop minus one, in

@@ -55,6 +55,12 @@ const sampleMap: MapData = {
       map.line({ waterway: 'stream' }, [[33, 17], [30, 26], [32, 35], [28, 41], [30, 53]]),
       map.line({ highway: 'primary' }, [[2, 75], [19, 73], [31, 68], [48, 61], [65, 63], [87, 69], [100, 62]]),
       map.line({ highway: 'path' }, [[48, 61], [49, 54], [50, 50], [57, 55], [65, 63]]),
+      map.line({ highway: 'tertiary' }, [[87, 69], [89, 58], [91, 47], [95, 36], [100, 31]]),
+      // Alderwick's streets: one each way out of town, a lane round its west side and a back street.
+      map.line({ highway: 'residential' }, [[19, 72.8], [18.7, 69.5], [19.3, 66.5]]),
+      map.line({ highway: 'residential' }, [[19, 72.9], [19.5, 76], [19.2, 78]]),
+      map.line({ highway: 'residential' }, [[13.5, 73.7], [13.2, 70.6], [15.2, 67.9], [18.8, 67.5]]),
+      map.line({ highway: 'residential' }, [[19.4, 75.6], [23.5, 75.2], [27.5, 74]]),
       map.line({ railway: 'rail' }, [[3, 82], [32, 79], [49, 75], [67, 74], [88, 79], [100, 74]]),
       map.area({ landuse: 'farmland' }, [[55, 65], [63, 65], [74, 69], [69, 73], [56, 74]]),
       map.area({ landuse: 'orchard' }, [[72, 67], [80, 69], [82, 74], [70, 73]]),
@@ -250,8 +256,8 @@ function water(): void {
 
 function routes(): void {
   const ways: [string, Tags][] = [
-    ['Major road', { highway: 'primary' }], ['Minor road', { highway: 'residential' }],
-    ['Track', { highway: 'track' }], ['Railway', { railway: 'rail' }],
+    ['Highroad', { highway: 'primary' }], ['Road', { highway: 'tertiary' }],
+    ['Lane', { highway: 'residential' }], ['Track', { highway: 'track' }], ['Railway', { railway: 'rail' }],
   ];
   for (const [label, tags] of ways) {
     const { defs, layer, id } = card('route-specimens', label);

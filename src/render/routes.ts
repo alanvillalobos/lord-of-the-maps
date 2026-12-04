@@ -8,12 +8,14 @@ import { el, n, polyline, resample } from './dom';
 const collection = (features: OsmFeature[]): FeatureCollection => ({ type: 'FeatureCollection', features });
 
 /**
- * Road styles of old hand-drawn maps: every road a single solid pen line, major roads drawn
- * heavier than minor ones; tracks and paths dotted. Railways are a minor-road line with cross-ties.
+ * Road styles of old hand-drawn maps: every road a single solid pen line, highroads drawn
+ * heavier than roads, lanes finer and in a lighter ink; tracks and paths dotted. Railways
+ * are a local-road line with cross-ties.
  */
 const ROAD_STYLE = {
   major: { ink: 2.6 },
   minor: { ink: 1.3 },
+  street: { ink: 1 },
   track: { ink: 1.3, dash: '0.1 4.5' },
 } as const;
 
@@ -28,19 +30,23 @@ function lines(f: OsmFeature): Position[][] {
   return [];
 }
 
-/** Layer 8: roads in three visual classes, then railways with cross-ties. Never shields or numbers. */
+/** Layer 8: roads in four visual classes, then railways with cross-ties. Never shields or numbers. */
 export function drawRoutes(ctx: RenderContext, layer: SVGGElement): void {
   const { roads } = ctx.osm;
   const paths = {
     major: roads.major.length ? ctx.proj.path(collection(roads.major)) ?? '' : '',
     minor: roads.minor.length ? ctx.proj.path(collection(roads.minor)) ?? '' : '',
+    street: roads.street.length ? ctx.proj.path(collection(roads.street)) ?? '' : '',
     track: roads.track.length ? ctx.proj.path(collection(roads.track)) ?? '' : '',
   };
   const line = { fill: 'none', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' };
 
-  // Dotted tracks first, then minor roads; major roads are inked over both.
+  // Dotted tracks first, then streets, then local roads; main roads are inked over them all.
   if (paths.track) {
     el('path', { ...line, d: paths.track, stroke: PALETTE.inkSoft, 'stroke-width': ROAD_STYLE.track.ink, 'stroke-dasharray': ROAD_STYLE.track.dash }, layer);
+  }
+  if (paths.street) {
+    el('path', { ...line, d: paths.street, stroke: PALETTE.inkLight, 'stroke-width': ROAD_STYLE.street.ink }, layer);
   }
   if (paths.minor) {
     el('path', { ...line, d: paths.minor, stroke: PALETTE.ink, 'stroke-width': ROAD_STYLE.minor.ink }, layer);

@@ -17,7 +17,7 @@ export const LAYERS: Record<DetailKey, Layer> = {
   roads: {
     label: 'Roads',
     standard: 2,
-    stops: ['Main', 'Local', 'All'],
+    stops: ['Highroads', 'Roads', 'Lanes', 'Tracks'],
   },
   water: {
     label: 'Water',
@@ -71,9 +71,11 @@ export function toStop(key: DetailKey, value: unknown): number {
 // ---------------------------------------------------------------------------------------------
 // Per-layer rules
 
+/** Each stop adds one of the four ways roads are drawn (src/render/routes.ts). */
 const ROADS_BY_STOP = [
   ['motorway', 'trunk', 'primary', 'secondary'],
   ['motorway', 'trunk', 'primary', 'secondary', 'tertiary', 'unclassified'],
+  ['motorway', 'trunk', 'primary', 'secondary', 'tertiary', 'unclassified', 'residential'],
   ['motorway', 'trunk', 'primary', 'secondary', 'tertiary', 'unclassified', 'residential', 'track', 'path'],
 ];
 
@@ -124,6 +126,7 @@ export function applyDetail(osm: Classified, detail: Detail, proj: MapProjection
     roads: {
       major: osm.roads.major.filter(keepRoad),
       minor: osm.roads.minor.filter(keepRoad),
+      street: osm.roads.street.filter(keepRoad),
       track: osm.roads.track.filter(keepRoad),
     },
     railways: detail.railways ? osm.railways : [],

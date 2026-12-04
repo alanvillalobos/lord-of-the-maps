@@ -755,8 +755,8 @@ function areaMask(ctx: RenderContext, features: OsmFeature[]): Mask | null {
 /** Projected road centrelines. */
 function roadLines(ctx: RenderContext): Point[][] {
   const lines: Point[][] = [];
-  const { major, minor, track } = ctx.osm.roads;
-  for (const f of [...major, ...minor, ...track]) {
+  const { major, minor, street, track } = ctx.osm.roads;
+  for (const f of [...major, ...minor, ...street, ...track]) {
     const g = f.geometry;
     const parts = g.type === 'LineString' ? [g.coordinates] : g.type === 'MultiLineString' ? g.coordinates : [];
     for (const part of parts) lines.push(part.map(([lon, lat]) => ctx.proj.project(lon, lat)));

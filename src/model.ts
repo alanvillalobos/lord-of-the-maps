@@ -105,6 +105,8 @@ export const PALETTE = {
   parchmentShadow: '#bda474',
   ink: '#2b2118',
   inkSoft: '#5b4631',
+  /** Lanes (streets): the faintest road, so roads and highroads stand out in towns. */
+  inkLight: '#8a7457',
   water: '#aebca9',
   /** Rivers, canals and streams are inked in dark blue rather than brown-black. */
   waterInk: '#3b6994',
