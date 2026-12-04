@@ -2,69 +2,38 @@
 
 Turn any real place into an antique, hand-engraved fantasy map.
 
-**[Make a map →](https://alanvillalobos.github.io/lord-of-the-maps/)**
+**[Make a map →](https://alanvillalobos.github.io/lord-of-the-maps/)** · **[Legend of map symbols](https://alanvillalobos.github.io/lord-of-the-maps/legend.html)**
 
-![A map of central London drawn by the app: the Thames, parks and districts in pen and ink on parchment, with LONDON lettered across the city in red](docs/example-london.jpg)
+| [Brookmans Park, UK](https://alanvillalobos.github.io/lord-of-the-maps/?address=Brookmans+Park,+UK) | [Lake Placid, NY](https://alanvillalobos.github.io/lord-of-the-maps/?address=Lake+Placid,+NY) | [625 Brotherhood Way, San Francisco](https://alanvillalobos.github.io/lord-of-the-maps/?address=625+Brotherhood+Way,+San+Francisco,+CA) |
+| --- | --- | --- |
+| ![Map of Brookmans Park, Hertfordshire](docs/example-brookmans-park.jpg) | ![Map of Lake Placid in the Adirondacks](docs/example-lake-placid.jpg) | ![Map around Brotherhood Way, San Francisco, with the home marked](docs/example-brotherhood-way.jpg) |
 
-Type in your address, your town or any coordinates, and the app draws the area around it from real map data. Rivers, lakes, coasts, roads, railways, forests, fields, hills, villages and towns all appear in pen and ink on parchment, with names in old-style lettering. A street address gets a little burrow-home, dug into a grassy mound, marking home.
+Enter an address, town or coordinates and the app draws the surrounding area from OpenStreetMap data: water, roads, railways, forests, hills and settlements in pen and ink, with old-style lettering. A street address gets a little burrow-home marking the spot.
 
-Everything happens in your browser. There's nothing to install, no account and no sign-up.
+It runs entirely in your browser. No install or sign-up.
 
-## Making a map
+## Using it
 
-1. Enter an **address** (a street address, a town, a landmark or a postcode) or switch to **coordinates**.
-2. Choose a **circle** (0.5–15 miles in radius) or a **rectangle** (1–30 miles a side).
-3. Press **Create map**. The first draw downloads the map data and can take a few seconds.
-4. Adjust as you like. These redraw the map straight away, without downloading again:
-   - **Detail** has a slider for each of roads, water, mountains, forests & fields, settlements and names, plus a **Railways** checkbox. **Sparse**, **Standard** and **Full** set them all at once.
-   - **Mark home on the map** adds or removes the burrow-home.
-   - **Winter vegetation** draws the trees bare, except the pines.
-   - **Arrows to nearby towns and cities** adds signposts at the edge pointing to places beyond the map.
-5. **Download SVG** for a scalable file, or **Download PNG** for a 4096-pixel image to print.
+- Pick a **circle** (0.5–15 mile radius) or **rectangle** (up to 30 miles a side) and press **Create map**.
+- Tune **detail** per layer, or choose **Sparse**, **Standard** or **Full**. Toggle railways, the home mark, winter trees and signposts to nearby towns.
+- Download as **SVG**, or as a 4096-pixel **PNG** for printing.
+- The page URL holds all your settings, so copy it to share the exact map.
 
-The same place and settings always produce the same map.
+## Running it locally
 
-## Sharing a map
-
-The page's address always holds your current settings, so you can copy it from the address bar and send it to anyone. Opening the link draws the same map.
-
-Links are short. The place is written out, and every other setting (shape, size, detail and the checkboxes) is packed into a few characters after `s=`:
-
-```
-https://alanvillalobos.github.io/lord-of-the-maps/?address=London,+UK&s=EastA
-```
-
-A link with only the place uses the default settings.
-
-## Where the data comes from
-
-The maps are drawn from [OpenStreetMap](https://www.openstreetmap.org/), the free map of the world made by volunteers. If something is missing or wrong on your map, it's probably missing or wrong there too, and anyone can fix it.
-
-- **Map data:** © OpenStreetMap contributors, available under the [Open Database License](https://www.openstreetmap.org/copyright), in the [OpenMapTiles](https://openmaptiles.org/) format.
-- **Map tiles:** served by [OpenStreetMap US](https://tiles.openstreetmap.us/), with [OpenFreeMap](https://openfreemap.org/) as a fallback.
-- **Address lookup:** [Nominatim](https://nominatim.org/).
-
-Every map and export carries this attribution. OpenStreetMap US's tiles are free for low-volume, non-commercial use, and commercial use needs its permission.
-
-## Running it yourself
-
-The app is a static site built with [Vite](https://vite.dev/) and TypeScript.
+There's no command-line map maker; the app runs in a browser. To serve it from your own machine:
 
 ```sh
+git clone https://github.com/alanvillalobos/lord-of-the-maps.git
+cd lord-of-the-maps
 npm install
-npm run dev       # http://localhost:5173
-npm run build     # typecheck and build into dist/
-npm run preview   # serve dist/
+npm run dev       # open http://localhost:5173
 ```
 
-Pushing to `main` publishes the site to GitHub Pages through [.github/workflows/deploy.yml](.github/workflows/deploy.yml).
+`npm run build` makes a static site in `dist/`. For how the maps are drawn, see [docs/how-it-works.md](docs/how-it-works.md).
 
-To learn how the maps are drawn (the detail rules, the drawing style and the data handling), read [docs/how-it-works.md](docs/how-it-works.md).
+## Credits and licences
 
-## Licences
-
-- **Source code:** MIT ([LICENSE](LICENSE)).
-- **Typeface:** IM FELL English by Igino Marini, under the SIL Open Font License ([public/fonts/OFL.txt](public/fonts/OFL.txt)).
-- **Map data:** © OpenStreetMap contributors (ODbL), © OpenMapTiles.
-
-Every mountain, tree and town is drawn by code.
+- Map data © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors (ODbL), © [OpenMapTiles](https://openmaptiles.org/). Tiles from [OpenStreetMap US](https://tiles.openstreetmap.us/) (free for low-volume, non-commercial use) and [OpenFreeMap](https://openfreemap.org/). Address lookup by [Nominatim](https://nominatim.org/).
+- Typeface: IM FELL English by Igino Marini, [SIL Open Font License](public/fonts/OFL.txt).
+- Code: [MIT](LICENSE).

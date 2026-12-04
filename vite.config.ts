@@ -7,7 +7,7 @@ export default defineConfig({
   build: {
     target: 'es2022',
     rolldownOptions: {
-      input: { map: 'index.html', renderCheck: 'render-check.html' },
+      input: { map: 'index.html', legend: 'legend.html' },
     },
   },
 });

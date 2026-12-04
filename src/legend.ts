@@ -15,7 +15,7 @@ import { renderMap } from './render/svg';
 import { drawForestWash, drawOpenLand, drawTreeGlyph, type TreeKind } from './render/vegetation';
 import { drawWaterAreas, drawWaterways, waterMaskPaths } from './render/water';
 import './styles.css';
-import './render-check.css';
+import './legend.css';
 
 type Tags = OsmFeature['properties'];
 
@@ -138,7 +138,7 @@ function context(defs: SVGDefsElement, id: RenderContext['id'], data: OsmFeature
     blocked: new Mask(width, height),
     water: new Mask(width, height),
     relief: new SpacingIndex(),
-    random: createRandom('render-check'),
+    random: createRandom('legend'),
   };
 }
 

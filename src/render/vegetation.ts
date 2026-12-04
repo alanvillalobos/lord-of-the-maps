@@ -709,7 +709,7 @@ const BARE: Record<Exclude<TreeKind, 'pine'>, Habit> = {
   poplar: 'column',
 };
 
-/** Ink one tree, shared by the map and the render-check gallery. */
+/** Ink one tree, shared by the map and the legend page. */
 export function drawTreeGlyph(
   layer: SVGGElement, kind: TreeKind, x: number, y: number, size: number, rnd: Rnd, winter: boolean,
 ): void {
