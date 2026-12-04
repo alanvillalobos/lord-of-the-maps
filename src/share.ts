@@ -7,7 +7,7 @@ import { MAX_RADIUS_MI, MAX_SIDE_MI, MIN_RADIUS_MI, MIN_SIDE_MI } from './model'
  * URL reproduces the same map. The place stays readable; everything else is packed bit by bit into
  * one short base64url token, `s`, left out when every setting is at its default:
  *
- *   ?address=Keswick&s=EaMtA            a 4-mile circle, every other setting at its default
+ *   ?address=Keswick&s=EastA            a 4-mile circle, every other setting at its default
  *   ?lat=54.6&lon=-3.13&s=m4odVG        a 12 × 9 mile rectangle at Full detail, no railways, no home
  *
  * Bits, most significant first: shape (1: rectangle); the radius, or the width then the height,

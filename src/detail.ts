@@ -21,7 +21,7 @@ export const LAYERS: Record<DetailKey, Layer> = {
   },
   water: {
     label: 'Water',
-    standard: 1,
+    standard: 2,
     stops: ['Rivers & lakes', 'Streams & ponds', 'Brooks'],
   },
   mountains: {

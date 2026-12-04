@@ -31,7 +31,7 @@ The page's address always holds your current settings, so you can copy it from t
 Links are short. The place is written out, and every other setting (shape, size, detail and the checkboxes) is packed into a few characters after `s=`:
 
 ```
-https://alanvillalobos.github.io/lord-of-the-maps/?address=London,+UK&s=EaMtA
+https://alanvillalobos.github.io/lord-of-the-maps/?address=London,+UK&s=EastA
 ```
 
 A link with only the place uses the default settings.
