@@ -141,6 +141,8 @@ export function placeLandmarks(ctx: RenderContext, occupied: Box[]): Landmark[] 
     if (placed.some((p) => p.kind === c.kind && (p.name === c.name || Math.hypot(p.x - c.x, p.y - c.y) < c.radius * 2))) continue;
     const at: Landmark = { kind: c.kind, name: c.name, x: c.x, y: c.y, radius: c.radius, zoom };
     if (needsName(c.kind) && !landmarkName(at)) continue;
+    // A castle with no name in the data is usually a coastal battery or a bunker, not a castle.
+    if (c.kind === 'castle' && !c.name?.trim()) continue;
     const landmark = clearSpot(at, taken);
     if (!landmark) continue;
     const box = landmarkBox(landmark);
