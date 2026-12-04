@@ -147,35 +147,69 @@ function drawRailways(ctx: RenderContext, layer: SVGGElement, line: Record<strin
  */
 function joinPieces(pieces: Point[][]): Point[][] {
   const meet = (a: Point, b: Point) => Math.hypot(a[0] - b[0], a[1] - b[1]) < 1;
+  // Line ends indexed by the 1-px cell they fall in, so a meeting end is looked for only among the
+  // ends nearby. A big city has thousands of rail pieces; comparing every pair is far too slow.
+  const ends = new Map<string, Set<number>>();
+  const cellOf = (p: Point) => [Math.round(p[0]), Math.round(p[1])];
+  const index = (id: number, line: Point[], add: boolean) => {
+    for (const p of [line[0], line[line.length - 1]]) {
+      const [cx, cy] = cellOf(p);
+      const key = `${cx},${cy}`;
+      const set = ends.get(key);
+      if (add) {
+        if (set) set.add(id);
+        else ends.set(key, new Set([id]));
+      } else {
+        set?.delete(id);
+      }
+    }
+  };
+  const nearby = (p: Point): number[] => {
+    const [cx, cy] = cellOf(p);
+    const out: number[] = [];
+    for (let y = cy - 1; y <= cy + 1; y++) for (let x = cx - 1; x <= cx + 1; x++) out.push(...(ends.get(`${x},${y}`) ?? []));
+    return out;
+  };
+
   // Double track is often mapped as two lines with the same ends; keep one, or the join below
   // would run out along one and back along its twin.
-  const lines: Point[][] = [];
+  const lines: (Point[] | null)[] = [];
   for (const p of pieces) {
     if (p.length < 2) continue;
     const [s, e] = [p[0], p[p.length - 1]];
-    const twin = lines.some((q) => {
+    const twin = nearby(s).some((id) => {
+      const q = lines[id]!;
       const [qs, qe] = [q[0], q[q.length - 1]];
       return (meet(s, qs) && meet(e, qe)) || (meet(s, qe) && meet(e, qs));
     });
-    if (!twin) lines.push(p.slice());
+    if (twin) continue;
+    lines.push(p.slice());
+    index(lines.length - 1, p, true);
   }
-  let joined = true;
-  while (joined) {
-    joined = false;
-    for (let i = 0; i < lines.length && !joined; i++) {
-      for (let j = 0; j < lines.length && !joined; j++) {
-        if (i === j) continue;
-        const a = lines[i];
-        const b = lines[j];
-        let merged: Point[] | null = null;
-        if (meet(a[a.length - 1], b[0])) merged = [...a, ...b.slice(1)];
-        else if (meet(a[a.length - 1], b[b.length - 1])) merged = [...a, ...b.slice(0, -1).reverse()];
-        if (!merged) continue;
-        lines[i] = merged;
-        lines.splice(j, 1);
-        joined = true;
+
+  // Extend each line from its end, joining the first line (in order) that starts or ends there,
+  // until none does. Joining never makes a new end, so one pass leaves no ends that still meet.
+  for (let i = 0; i < lines.length; i++) {
+    for (;;) {
+      const a = lines[i];
+      if (!a) break;
+      const tail = a[a.length - 1];
+      let j = -1;
+      let reversed = false;
+      for (const id of nearby(tail)) {
+        const b = lines[id];
+        if (id === i || !b || (j >= 0 && id > j)) continue;
+        if (meet(tail, b[0])) [j, reversed] = [id, false];
+        else if (meet(tail, b[b.length - 1])) [j, reversed] = [id, true];
       }
+      if (j < 0) break;
+      const b = lines[j]!;
+      index(i, a, false);
+      index(j, b, false);
+      lines[i] = reversed ? [...a, ...b.slice(0, -1).reverse()] : [...a, ...b.slice(1)];
+      lines[j] = null;
+      index(i, lines[i]!, true);
     }
   }
-  return lines;
+  return lines.filter((l): l is Point[] => l !== null);
 }
