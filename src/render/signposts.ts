@@ -1,5 +1,5 @@
 import { KM_PER_MILE, PALETTE } from '../model';
-import { type Place, placeOrder } from '../osm';
+import { type Place, importance } from '../osm';
 import type { Point } from '../projection';
 import type { RenderContext } from './context';
 import { type Box, boxesOverlap, el, n, polyline } from './dom';
@@ -58,17 +58,27 @@ function toEdge(ctx: RenderContext, [x, y]: Point, [dx, dy]: Point): number {
   return Math.min(tx, ty);
 }
 
-/** The places worth pointing to: beyond the map, and grander than anything on it. */
+/** Importance (see `importance`) of open country with no settlement on the map. */
+const NO_SETTLEMENT = 16;
+/** On a city's map, other cities this many ranks smaller still earn an arrow (Oakland from San Francisco). */
+const CITY_SLACK = 4;
+
+/**
+ * The places worth pointing to, best first. In open country that is any town or city; from a
+ * village or town, places grander than it; from a city, other cities of some standing, even
+ * smaller ones. Each is scored by importance against distance, one rank being worth a doubling of
+ * distance, so a city a little further off beats a modest town nearby.
+ */
 function candidates(ctx: RenderContext, onMap: Place[]): (Place & { km: number; angle: number })[] {
-  const best = onMap
-    .filter((p) => p.rank === 'city' || p.rank === 'town' || p.rank === 'village' || p.rank === 'hamlet')
-    .sort((a, b) => placeOrder(a) - placeOrder(b) || b.population - a.population)[0];
+  const settlements = onMap.filter((p) => p.rank === 'city' || p.rank === 'town' || p.rank === 'village' || p.rank === 'hamlet');
+  const home = Math.min(NO_SETTLEMENT, ...settlements.map(importance));
+  const homeIsCity = settlements.some((p) => p.rank === 'city');
   const { lat, lon } = ctx.data.request.centre;
   const kmPerDegLon = 111.32 * Math.cos((lat * Math.PI) / 180);
   const [cx, cy] = ctx.proj.centre;
+  const score = (p: Place & { km: number }) => importance(p) + Math.log2(Math.max(1, p.km));
   return ctx.osm.beyond
-    .filter((p) => !best || placeOrder(p) < placeOrder(best) ||
-      (p.rank === 'city' && best.rank === 'city' && p.population > best.population))
+    .filter((p) => importance(p) < home || (homeIsCity && p.rank === 'city' && importance(p) <= home + CITY_SLACK))
     .map((p) => {
       const [plon, plat] = (p.feature.geometry as GeoJSON.Point).coordinates;
       const [x, y] = ctx.proj.project(plon, plat);
@@ -76,10 +86,7 @@ function candidates(ctx: RenderContext, onMap: Place[]): (Place & { km: number; 
       return { ...p, km, angle: Math.atan2(y - cy, x - cx) };
     })
     .filter((p) => Number.isFinite(p.angle))
-    // Grander class first; within a class, importance weighed against distance (the tiles' rank
-    // stands in for population), so London beats the nearer City of London, and a nearby town
-    // beats a slightly bigger one twice as far.
-    .sort((a, b) => placeOrder(a) - placeOrder(b) || (b.population - 0.3 * b.km) - (a.population - 0.3 * a.km));
+    .sort((a, b) => score(a) - score(b));
 }
 
 /**

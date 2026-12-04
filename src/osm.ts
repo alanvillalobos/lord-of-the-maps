@@ -125,3 +125,17 @@ export function roadClass(highway: string | undefined): string | undefined {
 export function placeOrder(place: Place): number {
   return PLACE_RANKS.indexOf(place.rank);
 }
+
+/** Importance of places by class, below the tiles' world ranks for cities (1–10). */
+const CLASS_IMPORTANCE: Record<PlaceRank, number> = { city: 10, town: 12, village: 14, hamlet: 15, suburb: 16, neighbourhood: 17 };
+
+/**
+ * How important a place is, on the tiles' rank scale (1 = a world city such as London, lower is
+ * grander). Ranks 1–10 come from Natural Earth and hold worldwide, but only for cities; other places
+ * carry ranks that only order them within one tile, so their class stands in instead.
+ */
+export function importance(place: Place): number {
+  if (place.rank !== 'city' || !place.population) return CLASS_IMPORTANCE[place.rank];
+  // The tile reader stores `100 - rank` as the population.
+  return Math.min(CLASS_IMPORTANCE.city, Math.max(1, 100 - place.population));
+}

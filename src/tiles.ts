@@ -166,7 +166,7 @@ export async function fetchMapFeatures(
   // Detailed tiles name only nearby water; the names of large bays and seas come from a few
   // regional tiles. Their name lines often run beyond the map, so they skip the inside filter.
   const known = new Set(inside.map((f) => f.properties?.water_label && f.properties.name).filter(Boolean));
-  const [seaFeatures, neighbours] = await Promise.all([fetchSeaNames(bounds, zoom), fetchNeighbours(centre, shape)]);
+  const [seaFeatures, neighbours] = await Promise.all([fetchSeaNames(bounds, zoom), fetchNeighbours(centre, shape, inside)]);
   const seaNames = seaFeatures.filter((f) => !known.has(f.properties?.name));
   return { features: { type: 'FeatureCollection', features: [...inside, ...seaNames, ...neighbours] }, zoom };
 }
@@ -191,29 +191,65 @@ export function neighbourReachKm(shape: MapShape): number {
 }
 
 /**
- * Towns and cities beyond the map's edge but within reach, from a few low-zoom regional tiles,
- * tagged `beyond` so the map can point arrows at them. Missing tiles are skipped.
+ * Coarse tiles for cities further off. A city's map looks wide, at major cities only (zoom 4 carries
+ * ranks 1–5); other maps look nearer, at any city (zoom 6 reaches down to Oxford and Cheltenham).
  */
-async function fetchNeighbours(centre: Coordinates, shape: MapShape): Promise<Feature[]> {
-  const reach = neighbourReachKm(shape);
+const FAR_FROM_CITY = { reachKm: 400, zoom: 4, maxTiles: 2 };
+const FAR_FROM_TOWN = { reachKm: 150, zoom: 6, maxTiles: 4 };
+/** On a city's map, other cities this many ranks smaller still count (matches the signposts' rule). */
+const FAR_RANK_SLACK = 4;
+const SETTLEMENTS = new Set(['city', 'town', 'village', 'hamlet']);
+
+/** The tiles' importance rank of a city feature (1 = a world city), or undefined for other places. */
+function cityRank(f: Feature): number | undefined {
+  const p = f.properties ?? {};
+  return p.place === 'city' && f.geometry.type === 'Point' ? 100 - Number(p.population) : undefined;
+}
+
+/**
+ * Towns and cities beyond the map's edge, tagged `beyond` so the map can point arrows at them.
+ * Nearby towns (and villages, on a map with no settlement of its own) come from a few regional
+ * tiles; cities further off from one to four coarse tiles, so London can point to Paris and a
+ * Cotswold village to Oxford. Missing tiles are skipped.
+ */
+async function fetchNeighbours(centre: Coordinates, shape: MapShape, onMap: Feature[]): Promise<Feature[]> {
   const kmPerDegLon = 111.32 * Math.cos((centre.lat * Math.PI) / 180);
-  const area: Bounds = {
+  const kmFrom = (f: Feature) => {
+    const [lon, lat] = (f.geometry as GeoJSON.Point).coordinates;
+    return Math.hypot((lon - centre.lon) * kmPerDegLon, (lat - centre.lat) * KM_PER_DEG_LAT);
+  };
+  const around = (reach: number): Bounds => ({
     south: centre.lat - reach / KM_PER_DEG_LAT,
     north: centre.lat + reach / KM_PER_DEG_LAT,
     west: centre.lon - reach / kmPerDegLon,
     east: centre.lon + reach / kmPerDegLon,
+  });
+  // The most detailed zoom from `zoom` down whose tiles stay within `maxTiles`.
+  const fetchAround = async (reach: number, zoom: number, maxTiles: number) => {
+    let z = zoom;
+    while (z > 0 && tilesFor(around(reach), z).length > maxTiles) z--;
+    return (await Promise.all(tilesFor(around(reach), z).map(fetchOptionalTile))).flat();
   };
-  let z = 10;
-  while (z > 7 && tilesFor(area, z).length > 9) z--;
-  const pieces = await Promise.all(tilesFor(area, z).map(fetchOptionalTile));
-  const inside = new Set(keepInside(pieces.flat(), centre, shape));
+
+  const isPoint = (f: Feature) => f.geometry.type === 'Point';
+  const homeRank = Math.min(...onMap.map(cityRank).filter((r): r is number => r !== undefined));
+  const settled = onMap.some((f) => isPoint(f) && SETTLEMENTS.has(f.properties?.place));
+  const nearClasses = settled ? ['city', 'town'] : ['city', 'town', 'village'];
+  const reach = neighbourReachKm(shape);
+  const far = Number.isFinite(homeRank) ? FAR_FROM_CITY : FAR_FROM_TOWN;
+  const [nearTiles, farTiles] = await Promise.all([
+    fetchAround(reach, 10, 9),
+    fetchAround(far.reachKm, far.zoom, far.maxTiles),
+  ]);
+  const candidates = [
+    ...nearTiles.filter((f) => isPoint(f) && nearClasses.includes(f.properties?.place) && kmFrom(f) <= reach),
+    ...farTiles.filter((f) => (cityRank(f) ?? Infinity) <= homeRank + FAR_RANK_SLACK && kmFrom(f) <= far.reachKm),
+  ];
+  const inside = new Set(keepInside(candidates, centre, shape));
   const seen = new Set<string>();
-  return pieces.flat().filter((f) => {
+  return candidates.filter((f) => {
     const p = f.properties ?? {};
-    if ((p.place !== 'city' && p.place !== 'town') || f.geometry.type !== 'Point' || inside.has(f)) return false;
-    const [lon, lat] = f.geometry.coordinates;
-    if (Math.hypot((lon - centre.lon) * kmPerDegLon, (lat - centre.lat) * KM_PER_DEG_LAT) > reach) return false;
-    if (seen.has(p.name)) return false;
+    if (inside.has(f) || seen.has(p.name)) return false;
     seen.add(p.name);
     p.beyond = 'yes';
     return true;
