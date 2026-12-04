@@ -32,12 +32,12 @@ export const LAYERS: Record<DetailKey, Layer> = {
   forests: {
     label: 'Forests & fields',
     standard: 3,
-    stops: ['Tint', 'Woods', 'Woods & fields'],
+    stops: ['Woodland', 'Trees', 'Fields & meadows'],
   },
   settlements: {
     label: 'Settlements',
     standard: 2,
-    stops: ['Towns', 'Villages', 'All'],
+    stops: ['Cities', 'Towns & villages', 'Quarters'],
   },
   names: {
     label: 'Names',
@@ -85,13 +85,12 @@ const MIN_POND_AREA = 400;
 /** At the Streams & ponds stop, an unnamed stream is drawn only if at least this long, in px. */
 const MIN_BROOK_LENGTH = 200;
 
+/** Cities only; then every pictured place; then the names of districts (suburbs, neighbourhoods). */
 const PLACES_BY_STOP: PlaceRank[][] = [
-  ['city', 'town', 'village'],
+  ['city'],
   ['city', 'town', 'village', 'hamlet'],
   ['city', 'town', 'village', 'hamlet', 'suburb', 'neighbourhood'],
 ];
-/** At the Towns stop only this many villages survive, best-ranked first, so country maps aren't empty. */
-const SPARSE_VILLAGES = 5;
 
 const MAX_NAMES = [15, 40, 80];
 /** Fewer names leave room for larger ones: every label is scaled by this factor. */
@@ -117,12 +116,7 @@ export function applyDetail(osm: Classified, detail: Detail, proj: MapProjection
   const keepRoad = (f: OsmFeature) => roads.has(roadClass(f.properties.highway) ?? '');
 
   const ranks = new Set(PLACES_BY_STOP[detail.settlements - 1]);
-  let villages = 0;
-  const places = osm.places.filter((p) => {
-    if (!ranks.has(p.rank)) return false;
-    if (detail.settlements === 1 && p.rank === 'village') return ++villages <= SPARSE_VILLAGES;
-    return true;
-  });
+  const places = osm.places.filter((p) => ranks.has(p.rank));
 
   return {
     ...osm,
