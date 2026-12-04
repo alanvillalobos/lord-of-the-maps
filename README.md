@@ -4,9 +4,9 @@ Turn any real place into an antique, hand-engraved fantasy map.
 
 **[Make a map →](https://alanvillalobos.github.io/lord-of-the-maps/)** · **[Legend of map symbols](https://alanvillalobos.github.io/lord-of-the-maps/legend.html)**
 
-| [Brookmans Park, UK](https://alanvillalobos.github.io/lord-of-the-maps/?address=Brookmans+Park,+UK) | [Lake Placid, NY](https://alanvillalobos.github.io/lord-of-the-maps/?address=Lake+Placid,+NY) | [625 Brotherhood Way, San Francisco](https://alanvillalobos.github.io/lord-of-the-maps/?address=625+Brotherhood+Way,+San+Francisco,+CA) |
+| [Brookmans Park, UK](https://alanvillalobos.github.io/lord-of-the-maps/?address=Brookmans+Park,+UK) | [Lake Placid, NY](https://alanvillalobos.github.io/lord-of-the-maps/?address=Lake+Placid,+NY) | [Boston, MA](https://alanvillalobos.github.io/lord-of-the-maps/?address=Boston,+MA) |
 | --- | --- | --- |
-| ![Map of Brookmans Park, Hertfordshire](docs/example-brookmans-park.jpg) | ![Map of Lake Placid in the Adirondacks](docs/example-lake-placid.jpg) | ![Map around Brotherhood Way, San Francisco, with the home marked](docs/example-brotherhood-way.jpg) |
+| ![Map of Brookmans Park, Hertfordshire](docs/example-brookmans-park.jpg) | ![Map of Lake Placid in the Adirondacks](docs/example-lake-placid.jpg) | ![Map of Boston, with BOSTON lettered across the city in red](docs/example-boston.jpg) |
 
 Enter an address, town or coordinates and the app draws the surrounding area from OpenStreetMap data: water, roads, railways, forests, hills and settlements in pen and ink, with old-style lettering. A street address gets a little burrow-home marking the spot.
 
