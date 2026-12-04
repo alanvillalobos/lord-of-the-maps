@@ -1,19 +1,106 @@
-import { DETAIL_KEYS, toStop } from './detail';
+import { DETAIL_KEYS, LAYERS, toStop } from './detail';
 import { DEFAULT_FORM, type FormValues } from './input';
+import { MAX_RADIUS_MI, MAX_SIDE_MI, MIN_RADIUS_MI, MIN_SIDE_MI } from './model';
 
 /**
  * Shareable links: every setting lives in the page's query string (and nowhere else), so a copied
- * URL reproduces the same map. Only what differs from the defaults is written, to keep links short.
+ * URL reproduces the same map. The place stays readable; everything else is packed bit by bit into
+ * one short base64url token, `s`, left out when every setting is at its default:
  *
- *   ?address=Keswick&radius=4&roads=3&names=1&rail=0&winter=1&arrows=0&home=1
- *   ?lat=54.6&lon=-3.13&shape=rect&width=12&height=9
+ *   ?address=Keswick&s=EaZaA            a 4-mile circle, every other setting at its default
+ *   ?lat=54.6&lon=-3.13&s=m4oWqM        a 12 × 9 mile rectangle at Full detail, no railways, no home
  *
- * Each detail layer is its own parameter, named as in DETAIL_KEYS, holding its slider stop. `home`
- * appears only when the user has ticked or cleared the home box themselves.
+ * Bits, most significant first: shape (1: rectangle); the radius, or the width then the height,
+ * in tenths of a mile above the minimum (8 bits, or 9 + 9); each detail layer's stop minus one, in
+ * DETAIL_KEYS order, in as few bits as its stops need; railways, winter, arrows (1 bit each); home
+ * (2 bits: 0 follows the address, 1 shown, 2 hidden). The last character is padded with zeros.
  */
 
 /** `hasPlace`: the link names a place, so the map can be drawn straight away. */
 export type SharedState = { values: FormValues; home: boolean | null; hasPlace: boolean };
+
+const ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
+const RADIUS_BITS = 8;
+const SIDE_BITS = 9;
+const HOME_BITS = 2;
+
+/** Bits needed for a layer's stops. */
+const stopBits = (count: number) => Math.ceil(Math.log2(count));
+
+/** A distance in miles as tenths above `min`, clamped to the range; the default when unreadable. */
+function toTenths(text: string, fallback: string, min: number, max: number): number {
+  const miles = Number(text.trim() === '' ? Number.NaN : text);
+  const value = Number.isFinite(miles) ? miles : Number(fallback);
+  return Math.round((Math.min(max, Math.max(min, value)) - min) * 10);
+}
+const fromTenths = (tenths: number, min: number) => String(Math.round((min * 10 + tenths)) / 10);
+
+function encode(values: FormValues, home: boolean | null): string {
+  const bits: number[] = [];
+  const push = (value: number, count: number) => {
+    for (let i = count - 1; i >= 0; i--) bits.push((value >> i) & 1);
+  };
+
+  push(values.shape === 'rect' ? 1 : 0, 1);
+  if (values.shape === 'rect') {
+    push(toTenths(values.width, DEFAULT_FORM.width, MIN_SIDE_MI, MAX_SIDE_MI), SIDE_BITS);
+    push(toTenths(values.height, DEFAULT_FORM.height, MIN_SIDE_MI, MAX_SIDE_MI), SIDE_BITS);
+  } else {
+    push(toTenths(values.radius, DEFAULT_FORM.radius, MIN_RADIUS_MI, MAX_RADIUS_MI), RADIUS_BITS);
+  }
+  for (const key of DETAIL_KEYS) push(toStop(key, values.detail[key]) - 1, stopBits(LAYERS[key].stops.length));
+  push(values.railways ? 1 : 0, 1);
+  push(values.winter ? 1 : 0, 1);
+  push(values.signposts ? 1 : 0, 1);
+  push(home === null ? 0 : home ? 1 : 2, HOME_BITS);
+
+  let token = '';
+  for (let i = 0; i < bits.length; i += 6) {
+    let sextet = 0;
+    for (let j = 0; j < 6; j++) sextet = (sextet << 1) | (bits[i + j] ?? 0);
+    token += ALPHABET[sextet];
+  }
+  return token;
+}
+
+/** The settings in a token, or null when it isn't one. */
+function decode(token: string): { values: FormValues; home: boolean | null } | null {
+  const bits: number[] = [];
+  for (const char of token) {
+    const sextet = ALPHABET.indexOf(char);
+    if (sextet < 0) return null;
+    for (let j = 5; j >= 0; j--) bits.push((sextet >> j) & 1);
+  }
+  let at = 0;
+  const pull = (count: number) => {
+    if (at + count > bits.length) throw new RangeError('short token');
+    let value = 0;
+    for (let i = 0; i < count; i++) value = (value << 1) | bits[at++];
+    return value;
+  };
+
+  try {
+    const values: FormValues = { ...DEFAULT_FORM, detail: { ...DEFAULT_FORM.detail } };
+    if (pull(1) === 1) {
+      values.shape = 'rect';
+      values.width = fromTenths(pull(SIDE_BITS), MIN_SIDE_MI);
+      values.height = fromTenths(pull(SIDE_BITS), MIN_SIDE_MI);
+    } else {
+      values.shape = 'circle';
+      values.radius = fromTenths(pull(RADIUS_BITS), MIN_RADIUS_MI);
+    }
+    for (const key of DETAIL_KEYS) {
+      values.detail[key] = String(toStop(key, pull(stopBits(LAYERS[key].stops.length)) + 1));
+    }
+    values.railways = pull(1) === 1;
+    values.winter = pull(1) === 1;
+    values.signposts = pull(1) === 1;
+    const home = pull(HOME_BITS);
+    return { values, home: home === 0 ? null : home === 1 };
+  } catch {
+    return null;
+  }
+}
 
 export function writeShareParams(values: FormValues, home: boolean | null): URLSearchParams {
   const params = new URLSearchParams();
@@ -23,24 +110,8 @@ export function writeShareParams(values: FormValues, home: boolean | null): URLS
   } else if (values.address.trim()) {
     params.set('address', values.address.trim());
   }
-  if (home !== null) params.set('home', home ? '1' : '0');
-
-  if (values.shape === 'rect') {
-    params.set('shape', 'rect');
-    params.set('width', values.width);
-    params.set('height', values.height);
-  } else if (values.radius !== DEFAULT_FORM.radius) {
-    params.set('radius', values.radius);
-  }
-
-  for (const key of DETAIL_KEYS) {
-    const stop = toStop(key, values.detail[key]);
-    if (stop !== toStop(key, DEFAULT_FORM.detail[key])) params.set(key, String(stop));
-  }
-  if (values.railways !== DEFAULT_FORM.railways) params.set('rail', values.railways ? '1' : '0');
-
-  if (values.winter !== DEFAULT_FORM.winter) params.set('winter', values.winter ? '1' : '0');
-  if (values.signposts !== DEFAULT_FORM.signposts) params.set('arrows', values.signposts ? '1' : '0');
+  const token = encode(values, home);
+  if (token !== encode(DEFAULT_FORM, null)) params.set('s', token);
   return params;
 }
 
@@ -50,37 +121,17 @@ export function readShareParams(params: URLSearchParams): SharedState {
   const lat = params.get('lat')?.trim() ?? '';
   const lon = params.get('lon')?.trim() ?? '';
   const coordinates = lat !== '' || lon !== '';
+  const settings = decode(params.get('s') ?? '') ?? { values: DEFAULT_FORM, home: null };
 
-  const flag = (name: string, fallback: boolean) => {
-    const value = params.get(name);
-    return value === null ? fallback : value !== '0' && value !== 'false';
-  };
-
-  const values: FormValues = {
-    ...DEFAULT_FORM,
-    mode: coordinates ? 'coordinates' : 'address',
-    address,
-    lat,
-    lon,
-    shape: params.get('shape') === 'rect' ? 'rect' : 'circle',
-    radius: params.get('radius') ?? DEFAULT_FORM.radius,
-    width: params.get('width') ?? DEFAULT_FORM.width,
-    height: params.get('height') ?? DEFAULT_FORM.height,
-    detail: { ...DEFAULT_FORM.detail },
-    railways: flag('rail', DEFAULT_FORM.railways),
-    winter: flag('winter', DEFAULT_FORM.winter),
-    signposts: flag('arrows', DEFAULT_FORM.signposts),
-  };
-
-  for (const key of DETAIL_KEYS) {
-    const stop = params.get(key);
-    if (stop !== null) values.detail[key] = String(toStop(key, stop));
-  }
-
-  const home = params.get('home');
   return {
-    values,
-    home: home === null ? null : home !== '0' && home !== 'false',
+    values: {
+      ...settings.values,
+      mode: coordinates ? 'coordinates' : 'address',
+      address,
+      lat,
+      lon,
+    },
+    home: settings.home,
     hasPlace: coordinates ? lat !== '' && lon !== '' : address !== '',
   };
 }

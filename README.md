@@ -28,22 +28,13 @@ The same place and settings always produce the same map.
 
 The page's address always holds your current settings, so you can copy it from the address bar and send it to anyone. Opening the link draws the same map.
 
-Links are short and readable, for example:
+Links are short. The place is written out, and every other setting (shape, size, detail and the checkboxes) is packed into a few characters after `s=`:
 
 ```
-https://alanvillalobos.github.io/lord-of-the-maps/?address=London,+UK&radius=4&roads=3&names=1
+https://alanvillalobos.github.io/lord-of-the-maps/?address=London,+UK&s=EaZaA
 ```
 
-| In the link | Means |
-|---|---|
-| `address=…`, or `lat=…&lon=…` | the place |
-| `radius=…` | a circle this many miles in radius |
-| `shape=rect&width=…&height=…` | a rectangle, in miles |
-| `roads=…`, `water=…`, `mountains=…`, `forests=…`, `settlements=…`, `names=…` | a detail slider's setting, counted from 1 at its left end |
-| `rail=0` | no railways |
-| `winter=1` | winter vegetation |
-| `arrows=0` | no arrows to nearby towns |
-| `home=1` or `home=0` | show or hide the home mark |
+A link with only the place uses the default settings.
 
 ## Where the data comes from
 
