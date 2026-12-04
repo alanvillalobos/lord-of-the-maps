@@ -22,7 +22,7 @@ export const LAYERS: Record<DetailKey, Layer> = {
   water: {
     label: 'Water',
     standard: 1,
-    stops: ['Rivers & lakes', '+ Streams'],
+    stops: ['Rivers & lakes', 'Streams & ponds', 'Brooks'],
   },
   mountains: {
     label: 'Mountains',
@@ -79,8 +79,11 @@ const ROADS_BY_STOP = [
   ['motorway', 'trunk', 'primary', 'secondary', 'tertiary', 'unclassified', 'residential', 'track', 'path'],
 ];
 
-/** Smallest lake or pond drawn, in square SVG pixels. */
-const MIN_LAKE_AREA = 400;
+/** Smallest lake drawn at the Rivers & lakes stop, and smallest pond from Streams & ponds on, in square SVG pixels. */
+const MIN_LAKE_AREA = 2500;
+const MIN_POND_AREA = 400;
+/** At the Streams & ponds stop, an unnamed stream is drawn only if at least this long, in px. */
+const MIN_BROOK_LENGTH = 200;
 
 const PLACES_BY_STOP: PlaceRank[][] = [
   ['city', 'town', 'village'],
@@ -131,11 +134,18 @@ export function applyDetail(osm: Classified, detail: Detail, proj: MapProjection
     },
     railways: detail.railways ? osm.railways : [],
     // Pieces cut at a tile edge belong to larger water bodies, so they are never dropped by size.
-    waterAreas: osm.waterAreas.filter((f) => f.properties.tile_piece === 'yes' || proj.path.area(f) >= MIN_LAKE_AREA),
+    waterAreas: osm.waterAreas.filter(
+      (f) => f.properties.tile_piece === 'yes' || proj.path.area(f) >= (detail.water >= 2 ? MIN_POND_AREA : MIN_LAKE_AREA),
+    ),
     waterways: {
       river: osm.waterways.river,
       canal: osm.waterways.canal,
-      stream: detail.water >= 2 ? osm.waterways.stream : [],
+      stream:
+        detail.water >= 3
+          ? osm.waterways.stream
+          : detail.water === 2
+            ? osm.waterways.stream.filter((f) => Boolean(f.properties.name) || proj.path.measure(f) >= MIN_BROOK_LENGTH)
+            : [],
     },
     forests: osm.forests,
     openLand: showOpenLand(detail)
