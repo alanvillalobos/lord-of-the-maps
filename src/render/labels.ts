@@ -403,7 +403,7 @@ function maxBend(points: Point[], span: number): number {
 }
 
 /**
- * Names that bend with a river, as Tolkien lettered the Anduin or the Running. A stretch of the
+ * Names that bend with a river, as on old hand-lettered maps. A stretch of the
  * river a little longer than the name is smoothed, oriented to read left to right and offset to one
  * bank; stretches that bend too sharply for lettering are skipped.
  */

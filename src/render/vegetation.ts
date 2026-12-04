@@ -299,7 +299,7 @@ let fieldCount = 0;
 export function drawForestWash(ctx: RenderContext, layer: SVGGElement): string {
   if (!ctx.osm.forests.length) return '';
   const d = ctx.proj.path(collection(ctx.osm.forests)) ?? '';
-  // Tolkien's forests are made of the trees themselves; the wash only hints at the extent.
+  // Forests are made of the trees themselves; the wash only hints at the extent.
   el('path', { d, fill: PALETTE.forest, 'fill-opacity': 0.12, 'fill-rule': 'nonzero' }, layer);
   return d;
 }
@@ -676,7 +676,7 @@ function bareFruitTree(x: number, y: number, rnd: Rnd): string {
   return d;
 }
 
-/** Crown radius for a given tree spacing: wide enough that neighbours overlap, as in Mirkwood. */
+/** Crown radius for a given tree spacing: wide enough that neighbours overlap into one wood. */
 const crownRadius = (spacing: number) => Math.max(6, Math.min(11, spacing * 0.8));
 
 /**
@@ -786,8 +786,8 @@ export function drawTrees(
   const r = crownRadius(spacing);
   const forest = new Mask(width, height);
   if (forestPath) forest.paint([{ d: forestPath, fill: true }]);
-  // Trees stand where their base falls on their land; whole trees overhang the edge, as in
-  // Tolkien's maps, rather than being clipped to it.
+  // Trees stand where their base falls on their land; whole trees overhang the edge, as on
+  // hand-drawn maps, rather than being clipped to it.
   const fits = (x: number, y: number, size: number, kind: TreeKind) => ctx.proj.inside(x, y, size) &&
     !ctx.blocked.hitsBox({ x0: x - size * 0.8, y0: y - size * TALL[kind], x1: x + size * 0.8, y1: y });
   // Trees off the forest keep the roads clear: none stands with its crown across one.

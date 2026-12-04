@@ -8,7 +8,7 @@ import { el, n, polyline, resample } from './dom';
 const collection = (features: OsmFeature[]): FeatureCollection => ({ type: 'FeatureCollection', features });
 
 /**
- * Road styles after Tolkien's own maps: every road a single solid pen line, major roads drawn
+ * Road styles of old hand-drawn maps: every road a single solid pen line, major roads drawn
  * heavier than minor ones; tracks and paths dotted. Railways are a minor-road line with cross-ties.
  */
 const ROAD_STYLE = {

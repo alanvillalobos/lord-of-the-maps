@@ -110,7 +110,7 @@ export const PALETTE = {
   waterInk: '#3b6994',
   forest: '#68775a',
   highland: '#9a8463',
-  /** Great cities lettered across the map, in the red ink of Tolkien's region names. */
+  /** Great cities lettered across the map, in the red ink old maps use for region names. */
   realm: '#9b4a33',
 } as const;
 

@@ -9,7 +9,7 @@ Build a static web application that accepts either:
 
 plus a radius in kilometres, then generates an original, engraved high-fantasy map of the surrounding real-world area. The result is rendered entirely in the browser and can be exported as SVG or PNG.
 
-The visual language should evoke antique fantasy cartography—inked coastlines, mountain symbols, forests, parchment, decorative borders, and calligraphic labels—without copying protected artwork, logos, names, or lettering from *The Lord of the Rings*.
+The visual language should evoke antique fantasy cartography—inked coastlines, mountain symbols, forests, parchment, decorative borders, and calligraphic labels—without copying anyone's protected artwork, logos, names, or lettering.
 
 ## 2. Fixed implementation path
 

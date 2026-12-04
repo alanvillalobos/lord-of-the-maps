@@ -262,7 +262,7 @@ function cottage(pen: Pen, x: number, y: number, r: number): void {
 }
 
 /**
- * Home, for a map centred on one specific spot: a hobbit-hole dug into a grassy mound, with a
+ * Home, for a map centred on one specific spot: a burrow-home dug into a grassy mound, with a
  * round door and window and a chimney sending up a curl of smoke.
  */
 export function drawHome(layer: SVGGElement, x: number, y: number, rnd: () => number): void {

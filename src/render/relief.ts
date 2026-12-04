@@ -137,7 +137,7 @@ export function placeRidges(ctx: RenderContext, peaks: Map<OsmFeature, ReliefGly
 
   for (const { pts, scale } of ridgeLines) {
     if (length(pts) < 4) continue;
-    // Tolkien's ranges overlap: walk the ridge with glyphs closer together than their width,
+    // Ranges overlap: walk the ridge with glyphs closer together than their width,
     // and flank it with smaller foothill peaks on alternating sides.
     const step = mountainSpacing * RANGE_PACKING;
     const samples = resample(pts, step / 2);
@@ -159,8 +159,7 @@ export function placeRidges(ctx: RenderContext, peaks: Map<OsmFeature, ReliefGly
 const lerp = (a: Point, b: Point, t: number): Point => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
 
 /**
- * One slope from foot to summit, never a clean straight edge: as in the Wilderland Misty Mountains
- * it breaks at one or two shoulders and notches, placed differently on every slope. `out` pushes
+ * One slope from foot to summit, never a clean straight edge: as on hand-drawn maps it breaks at one or two shoulders and notches, placed differently on every slope. `out` pushes
  * the shoulders away from the peak's axis. Returned from foot to summit.
  */
 function slope(foot: Point, apex: Point, out: number, rnd: () => number): Point[] {
@@ -185,7 +184,7 @@ function slope(foot: Point, apex: Point, out: number, rnd: () => number): Point[
 }
 
 /**
- * The kinds of mountain on Tolkien's Middle-earth and Wilderland maps: tall spires, saw-toothed
+ * The kinds of mountain drawn: tall spires, saw-toothed
  * crests, twin summits with a saddle, crags that break off in a cliff, and older, rounded domes.
  */
 export type PeakShape = 'spire' | 'jagged' | 'twin' | 'crag' | 'dome';
@@ -281,7 +280,7 @@ let peakClipCount = 0;
 const pressure = (base: number, rnd: () => number) => n(base * (0.85 + rnd() * 0.3));
 
 /**
- * A peak in the manner of Tolkien's Middle-earth and Wilderland maps: a pen outline over
+ * A peak in the manner of old hand-drawn maps: a pen outline over
  * parchment, the east face inked solid (large peaks) or hatched, short strokes on the lit west
  * face, and a skirt stroke or two at the foot. Shading is clipped to the outline, so no stroke
  * strays outside the mountain. The two slopes are separate pen strokes meeting at the summit.
@@ -329,8 +328,8 @@ export function drawPeak(
   const leftLength = length(left);
 
   if (!solid) {
-    // Shade the east face: either strokes running across it towards the face line (Wilderland),
-    // or strokes running down the slope (the Middle-earth map's mountain chains).
+    // Shade the east face: either strokes running across it towards the face line, or strokes
+    // running down the slope.
     const down = rnd() < 0.45;
     const count = 3 + Math.round(ph / 9) + Math.floor(rnd() * 2);
     for (let k = 0; k < count; k++) {
@@ -380,7 +379,7 @@ export function drawRelief(ctx: RenderContext, layer: SVGGElement, glyphs: Relie
   for (const g of sorted) {
     const rnd = mulberry32(Math.floor(g.seed * 2 ** 32));
     if (g.kind === 'hill') {
-      // A low pen arc with two short strokes of shading underneath, as on the Beleriand map.
+      // A low pen arc with two short strokes of shading underneath.
       const w = g.size;
       const h = g.size * 0.42;
       const base = g.y + h * 0.4;

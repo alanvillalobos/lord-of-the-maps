@@ -67,7 +67,7 @@ const GUIDE_BONUS = 0.6;
  * "A methodology for placement and evaluation of area map labels", 2001):
  * - the baseline is a single circular arc, never a wiggle, and spans at most 60° of its circle;
  * - flatter is better, and steep names read as a column of letters rather than a word, so the
- *   chord tilts at most 45° (Tolkien's ERIADOR runs at about 40°) and reads left to right;
+ *   chord tilts at most 45° and reads left to right;
  * - gentler curves (larger radius) are better;
  * - the name lies inside the area it names: a letter on water counts against it.
  */
@@ -136,7 +136,7 @@ function arcCandidates(ctx: RenderContext, spread: number): Candidate[] {
 }
 
 /**
- * Lettering beside a guide line (a river, a ridge, a chain of mountains), as Tolkien letters a
+ * Lettering beside a guide line (a river, a ridge, a chain of mountains), as old maps letter a
  * land along its river or range. Stretches the length of the spread are taken at several points
  * along the smoothed line, offset to either side, and each is replaced by the circular arc through
  * its ends and middle: the name follows the line's general course, never its wiggles. Stretches
@@ -232,7 +232,7 @@ function rangeGuides(ctx: RenderContext, relief: ReliefGlyph[]): Point[][] {
 
 /**
  * Spread the name's capitals widely along a gentle curve across the map, each letter upright, as
- * old atlases letter a region (Tolkien's ERIADOR, a Rand McNally state name). Candidate curves are
+ * old atlases letter a region or a state. Candidate curves are
  * plain arcs at several slopes, offsets and bows, and curves beside the map's rivers and mountain
  * ranges. The one whose letters cross the fewest names, pictures, mountains and waters wins; a
  * river or range curve wins ties.
@@ -286,7 +286,7 @@ export function layoutMetropolis(ctx: RenderContext, city: Metropolis, obstacles
   return label;
 }
 
-/** In red ink, as on Tolkien's maps, beneath the settlement pictures and every other name. */
+/** In red ink, as on old maps, beneath the settlement pictures and every other name. */
 export function drawMetropolis(layer: SVGGElement, label: MetropolisLabel): void {
   const group = el('g', {
     'font-size': n(label.size),

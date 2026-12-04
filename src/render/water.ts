@@ -128,8 +128,8 @@ function rippleLines(ctx: RenderContext, ring: Point[], isHole: boolean, offset:
     return [-(by - ay) / len, (bx - ax) / len];
   };
 
-  // Majority vote over a few samples: which side of the ring is the water? Like the waterlining on
-  // Tolkien's Beleriand map, ripples run parallel to the shore out in the water.
+  // Majority vote over a few samples: which side of the ring is the water? As in old-map
+  // waterlining, ripples run parallel to the shore out in the water.
   let votes = 0;
   for (let k = 0; k < 7; k++) {
     const i = Math.floor(((k + 0.5) / 7) * count);
