@@ -71,13 +71,69 @@ export function toStop(key: DetailKey, value: unknown): number {
 // ---------------------------------------------------------------------------------------------
 // Per-layer rules
 
-/** Each stop adds one of the four ways roads are drawn (src/render/routes.ts). */
-const ROADS_BY_STOP = [
-  ['motorway', 'trunk', 'primary', 'secondary'],
-  ['motorway', 'trunk', 'primary', 'secondary', 'tertiary', 'unclassified'],
-  ['motorway', 'trunk', 'primary', 'secondary', 'tertiary', 'unclassified', 'residential'],
-  ['motorway', 'trunk', 'primary', 'secondary', 'tertiary', 'unclassified', 'residential', 'track', 'path'],
+/** Road classes from most to least important, as the tiles name them. */
+const ROAD_ORDER = ['motorway', 'trunk', 'primary', 'secondary', 'tertiary', 'unclassified', 'residential', 'track', 'path'];
+
+/**
+ * Each stop adds one of the four ways roads are drawn (src/render/routes.ts): `upTo` is how far
+ * down `ROAD_ORDER` it may reach. The first two stops also have an ink budget, total road length in
+ * map-widths (length over the square root of the map's area): on a dense map they stop at the last
+ * whole class that fits, so London at 15 miles shows motorways and trunk roads as its highroads
+ * rather than every A and B road. Measured on real maps, the full classes run to about 4 map-widths
+ * in the countryside, 10 for Cambridge and 63 for London. A floor keeps the first stop from coming
+ * out nearly empty: it goes on past the budget until it has about what a country map shows, so
+ * central London, with barely any trunk road, still draws its primary roads.
+ */
+const ROAD_STOPS = [
+  { upTo: 'secondary', budget: 12, atLeast: 'trunk', floor: 3 },
+  { upTo: 'unclassified', budget: 30 },
+  { upTo: 'residential' },
+  { upTo: 'path' },
 ];
+
+/** Total drawn length of each road class, in map-widths, per data bundle and projection. */
+const roadLengths = new WeakMap<Classified, WeakMap<MapProjection, Map<string, number>>>();
+
+function lengthsOf(osm: Classified, proj: MapProjection): Map<string, number> {
+  let byProj = roadLengths.get(osm);
+  if (!byProj) roadLengths.set(osm, (byProj = new WeakMap()));
+  let lengths = byProj.get(proj);
+  if (!lengths) {
+    const { x0, y0, x1, y1 } = proj.frame;
+    const width = proj.shape === 'circle' ? Math.sqrt(Math.PI) * proj.radius : Math.sqrt((x1 - x0) * (y1 - y0));
+    lengths = new Map();
+    for (const f of Object.values(osm.roads).flat()) {
+      const cls = roadClass(f.properties.highway) ?? '';
+      lengths.set(cls, (lengths.get(cls) ?? 0) + proj.path.measure(f) / width);
+    }
+    byProj.set(proj, lengths);
+  }
+  return lengths;
+}
+
+/** The road classes drawn at a stop: the stop's classes, trimmed to its ink budget on dense maps. */
+function roadsAt(stop: number, osm: Classified, proj: MapProjection): Set<string> {
+  const lengths = lengthsOf(osm, proj);
+  let from = 0;
+  let total = 0;
+  let count = 0;
+  for (let s = 0; s < stop; s++) {
+    const { upTo, budget, atLeast, floor = 0 } = ROAD_STOPS[s];
+    const end = ROAD_ORDER.indexOf(upTo) + 1;
+    // A stop always adds a class with some road in it, so each step on the slider shows something new.
+    let added = false;
+    for (let i = from; i < end; i++) {
+      const more = lengths.get(ROAD_ORDER[i]) ?? 0;
+      const required = (atLeast && i <= ROAD_ORDER.indexOf(atLeast)) || total < floor || (!added && more > 0 && s > 0);
+      if (budget !== undefined && total + more > budget && !required) break;
+      total += more;
+      count = i + 1;
+      added ||= more > 0;
+    }
+    from = count;
+  }
+  return new Set(ROAD_ORDER.slice(0, count));
+}
 
 /** Smallest lake drawn at the Rivers & lakes stop, and smallest pond from Streams & ponds on, in square SVG pixels. */
 const MIN_LAKE_AREA = 2500;
@@ -112,7 +168,7 @@ export const mountainSpacing = (detail: Detail) => [115, 64, 44][detail.mountain
 
 /** Filter the classified OSM layers down to the requested detail. */
 export function applyDetail(osm: Classified, detail: Detail, proj: MapProjection): Classified {
-  const roads = new Set(ROADS_BY_STOP[detail.roads - 1]);
+  const roads = roadsAt(detail.roads, osm, proj);
   const keepRoad = (f: OsmFeature) => roads.has(roadClass(f.properties.highway) ?? '');
 
   const ranks = new Set(PLACES_BY_STOP[detail.settlements - 1]);
