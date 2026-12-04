@@ -1,4 +1,4 @@
-# Fantasy Map Generator
+# Lord of the Maps
 
 Turn any real place into an antique, hand-engraved fantasy map.
 

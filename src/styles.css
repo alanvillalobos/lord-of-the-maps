@@ -350,6 +350,10 @@ button.filling:disabled {
   color: inherit;
 }
 
+.legend-link {
+  margin-top: 8px;
+}
+
 .stage {
   display: flex;
   align-items: flex-start;
