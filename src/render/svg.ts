@@ -6,13 +6,14 @@ import { createProjection } from '../projection';
 import type { RenderContext } from './context';
 import { decorationBoxes, drawDecorations, layoutTitle } from './decorations';
 import { SVG_NS, el } from './dom';
-import { drawLabels, labelFrame, placeLabels } from './labels';
+import { drawLabels, labelBox, labelFrame, placeLabels } from './labels';
+import { drawMetropolis, findMetropolis, layoutMetropolis } from './metropolis';
 import { Mask, SpacingIndex } from './mask';
 import { drawSignposts, placeSignposts } from './signposts';
 import { drawParchment } from './parchment';
 import { createRandom } from './random';
 import { drawRoutes } from './routes';
-import { drawSettlements, homeBox, placeSettlements } from './settlements';
+import { drawSettlements, homeBox, isDistrict, markBox, placeSettlements } from './settlements';
 import { drawRelief, glyphBox, placePeaks, placeRidges } from './relief';
 import { drawForestWash, drawOpenLand, drawTrees } from './vegetation';
 import { drawWaterAreas, drawWaterways, waterMaskPaths } from './water';
@@ -91,6 +92,10 @@ function compose(data: MapData, measure: Measure, detail: Detail, options: Rende
     measure,
   };
 
+  // A map inside a great city letters the city across the map instead of marking its point.
+  const metropolis = findMetropolis(ctx);
+  if (metropolis) ctx.osm = { ...ctx.osm, places: ctx.osm.places.filter((p) => p !== metropolis.place) };
+
   // Geographic clip (circle or rectangle) for layers 2–11; rectangular frame clip for labels.
   const geoClip = ctx.id('geo-clip');
   const geoClipPath = el('clipPath', { id: geoClip }, defs);
@@ -163,9 +168,16 @@ function compose(data: MapData, measure: Measure, detail: Detail, options: Rende
   for (const box of reserved) ctx.blocked.addBox(box);
   const relief = [...peaks.values(), ...placeRidges(ctx, peaks)];
   for (const g of relief) ctx.blocked.addBox(glyphBox(g.kind, g.x, g.y, g.size));
+  const metropolisLabel = metropolis && layoutMetropolis(ctx, metropolis, [
+    ...drawn.filter((m) => !isDistrict(m)).map(markBox),
+    ...labels.map((l) => labelBox(l, measure)),
+    ...relief.map((g) => glyphBox(g.kind, g.x, g.y, g.size)),
+  ], relief);
 
   drawRelief(ctx, layers.relief, relief);
   drawTrees(ctx, layers.trees, forestPath, relief);
+  // Beneath the settlement pictures and every other name.
+  if (metropolisLabel) drawMetropolis(layers.settlements, metropolisLabel);
   drawSettlements(ctx, layers.settlements, drawn);
   drawLabels(layers.labels, labels, ctx.id);
   drawDecorations(ctx, layers.decorations, title);

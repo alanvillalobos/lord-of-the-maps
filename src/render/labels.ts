@@ -68,7 +68,7 @@ const SETTLEMENT_STYLE: Record<SettlementMark['place']['rank'], Style & { rank: 
   neighbourhood: { rank: 9, size: 15, italic: true, spacing: 0.5, fill: PALETTE.inkSoft },
 };
 
-function longestLine(features: OsmFeature[], ctx: RenderContext): Point[] {
+export function longestLine(features: OsmFeature[], ctx: RenderContext): Point[] {
   let best: Point[] = [];
   let bestLength = 0;
   for (const f of features) {
@@ -349,7 +349,7 @@ type Attempt = {
 };
 
 /** The part of a polyline between two distances along it. */
-function slice(points: Point[], from: number, to: number): Point[] {
+export function slice(points: Point[], from: number, to: number): Point[] {
   const out: Point[] = [pointAlong(points, from).p];
   let walked = 0;
   for (let i = 1; i < points.length; i++) {
@@ -362,7 +362,7 @@ function slice(points: Point[], from: number, to: number): Point[] {
 }
 
 /** Moving-average smoothing; the ends stay put. */
-function smooth(points: Point[], radius: number, passes: number): Point[] {
+export function smooth(points: Point[], radius: number, passes: number): Point[] {
   let pts = points;
   for (let pass = 0; pass < passes; pass++) {
     pts = pts.map((p, i) => {
@@ -381,7 +381,7 @@ function smooth(points: Point[], radius: number, passes: number): Point[] {
 }
 
 /** Shift every point of a polyline sideways by `offset` (positive: right of travel, i.e. below). */
-function offsetLine(points: Point[], offset: number): Point[] {
+export function offsetLine(points: Point[], offset: number): Point[] {
   return points.map((p, i) => {
     const a = points[Math.max(0, i - 1)];
     const b = points[Math.min(points.length - 1, i + 1)];
@@ -580,6 +580,21 @@ export function placeLabels(
     }
   }
   return placed;
+}
+
+/**
+ * Rough footprint of a placed name, for later layout that should avoid names. A curved name's box
+ * covers its baseline; a rotated one is taken unrotated.
+ */
+export function labelBox(label: PlacedLabel, measure: RenderContext['measure']): Box {
+  const { size, italic, spacing } = label.style;
+  if (label.path) {
+    const xs = label.path.map((p) => p[0]);
+    const ys = label.path.map((p) => p[1]);
+    return { x0: Math.min(...xs), y0: Math.min(...ys) - size, x1: Math.max(...xs), y1: Math.max(...ys) + size * 0.3 };
+  }
+  const w = measure(label.text, size, italic, spacing);
+  return { x0: label.x, y0: label.y - size * 0.75, x1: label.x + w, y1: label.y + size * 0.25 };
 }
 
 /** Layer 12: real names in IM FELL English with a thin parchment halo. */
