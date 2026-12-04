@@ -21,9 +21,13 @@ function layout(ctx: RenderContext) {
   };
 }
 
-/** The credit line along the bottom margin, shrunk to fit narrow maps; it must stay legible in full. */
+/**
+ * The credit line along the bottom margin: small and faint, so it stays out of the way, but always
+ * on the map, since exports are shared without the page's own credits. Shrunk to fit narrow maps.
+ */
+const CREDIT_SIZE = 12;
 function attributionLayout(ctx: RenderContext) {
-  const size = Math.min(16, (16 * (ctx.proj.width - 120)) / ctx.measure(ATTRIBUTION, 16));
+  const size = Math.min(CREDIT_SIZE, (CREDIT_SIZE * (ctx.proj.width - 120)) / ctx.measure(ATTRIBUTION, CREDIT_SIZE));
   return { size, y: ctx.proj.height - 38, width: ctx.measure(ATTRIBUTION, size) };
 }
 
@@ -321,7 +325,7 @@ export function drawDecorations(ctx: RenderContext, layer: SVGGElement, title: T
     y: credit.y,
     'font-size': n(credit.size),
     'text-anchor': 'middle',
-    fill: PALETTE.inkSoft,
+    fill: PALETTE.inkLight,
   }, layer);
   attribution.textContent = ATTRIBUTION;
 }
