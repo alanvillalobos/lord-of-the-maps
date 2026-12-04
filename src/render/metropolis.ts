@@ -62,31 +62,73 @@ const MIN_GUIDE = 0.7;
 /** Lettering that follows a river or range wins over a plain arc unless it crosses more. */
 const GUIDE_BONUS = 0.6;
 
+/**
+ * Cartographic rules for spaced area names (Imhof, "Positioning Names on Maps", 1975; Barrault,
+ * "A methodology for placement and evaluation of area map labels", 2001):
+ * - the baseline is a single circular arc, never a wiggle, and spans at most 60° of its circle;
+ * - flatter is better, and steep names read as a column of letters rather than a word, so the
+ *   chord tilts at most 45° (Tolkien's ERIADOR runs at about 40°) and reads left to right;
+ * - gentler curves (larger radius) are better;
+ * - the name lies inside the area it names: a letter on water counts against it.
+ */
+const MAX_TILT = 45;
+/** Tilts up to this are free; steeper ones pay for it. */
+const FREE_TILT = 35;
+/** Bow (sagitta over chord) of an arc spanning 60° of its circle: (1 − cos 30°) / (2 sin 30°). */
+const MAX_BOW = 1 - Math.cos(Math.PI / 6);
+const WATER_COST = 2;
+
 type Candidate = { path: Point[]; bias: number };
 
 /**
- * Plain arcs: a straight line through (or beside) the centre, bowed by a parabola peaking mid-way.
- * Ties go to the 32° diagonal through the middle with a slight bow.
+ * A circular arc through chord midpoint (mx, my), its chord at `angle` (radians, screen y down),
+ * `chord` long and bowed by `bow` × chord towards the chord's left-hand normal (negative: right).
+ */
+function arcPath(mx: number, my: number, angle: number, chord: number, bow: number): Point[] {
+  const [ux, uy] = [Math.cos(angle), Math.sin(angle)];
+  const [px, py] = [uy, -ux];
+  const steps = 32;
+  if (Math.abs(bow) < 1e-3) {
+    return Array.from({ length: steps + 1 }, (_, k) => {
+      const d = (k / steps - 0.5) * chord;
+      return [mx + ux * d, my + uy * d] as Point;
+    });
+  }
+  const sagitta = Math.abs(bow) * chord;
+  const radius = (chord ** 2 / 4 + sagitta ** 2) / (2 * sagitta);
+  const sign = Math.sign(bow);
+  const [ox, oy] = [mx - sign * (radius - sagitta) * px, my - sign * (radius - sagitta) * py];
+  const half = Math.asin(chord / (2 * radius));
+  return Array.from({ length: steps + 1 }, (_, k) => {
+    const phi = -half + (2 * half * k) / steps;
+    return [ox + radius * (Math.sin(phi) * ux + Math.cos(phi) * sign * px), oy + radius * (Math.sin(phi) * uy + Math.cos(phi) * sign * py)] as Point;
+  });
+}
+
+/** Cost of an arc's shape: steepness beyond the free range, and curvature. */
+function shapeCost(tiltDeg: number, bow: number): number {
+  return (Math.max(0, Math.abs(tiltDeg) - FREE_TILT) / (MAX_TILT - FREE_TILT)) * 0.5 + (Math.abs(bow) / MAX_BOW) * 0.3;
+}
+
+/**
+ * Plain arcs through (or beside) the centre at several tilts and bows. Ties go to the first: a 32°
+ * diagonal through the middle with a slight bow.
  */
 function arcCandidates(ctx: RenderContext, spread: number): Candidate[] {
   const { proj } = ctx;
   const r = proj.radius;
   const [cx, cy] = proj.centre;
-  const half = spread / 2;
   const out: Candidate[] = [];
-  for (const slope of [32, 22, 42, 12, 52, 0, -28, -40, -16]) {
+  for (const tilt of [32, 22, 12, 0, 42, -12, -22, -32, -42]) {
+    const a = (tilt * Math.PI) / 180;
+    // Sideways from the centre, perpendicular to the chord.
+    const [nx, ny] = [-Math.sin(a), Math.cos(a)];
     for (const shift of [0, 0.22, -0.22, 0.4, -0.4]) {
-      for (const bow of [0.08, -0.08, 0.15, -0.15, 0]) {
-        const a = (slope * Math.PI) / 180;
-        const [ux, uy] = [Math.cos(a), Math.sin(a)];
-        const [px, py] = [-uy, ux];
-        const path: Point[] = [];
-        for (let k = 0; k <= 24; k++) {
-          const d = -half + (k / 24) * spread;
-          const lift = bow * r * (1 - (d / half) ** 2);
-          path.push([cx + shift * r * px + ux * d + px * lift, cy + shift * r * py + uy * d + py * lift]);
-        }
-        out.push({ path, bias: Math.abs(shift) + Math.abs(slope - 32) / 100 + Math.abs(Math.abs(bow) - 0.08) });
+      for (const bow of [0.06, -0.06, 0.12, -0.12, 0]) {
+        out.push({
+          path: arcPath(cx + shift * r * nx, cy + shift * r * ny, a, spread, bow),
+          bias: Math.abs(shift) + shapeCost(tilt, bow) - shapeCost(32, 0.06),
+        });
       }
     }
   }
@@ -95,8 +137,10 @@ function arcCandidates(ctx: RenderContext, spread: number): Candidate[] {
 
 /**
  * Lettering beside a guide line (a river, a ridge, a chain of mountains), as Tolkien letters a
- * land along its river or range: the line is smoothed into a gentle curve, then stretches of it
- * the length of the spread are taken at several points along it, offset to either side.
+ * land along its river or range. Stretches the length of the spread are taken at several points
+ * along the smoothed line, offset to either side, and each is replaced by the circular arc through
+ * its ends and middle: the name follows the line's general course, never its wiggles. Stretches
+ * steeper than MAX_TILT are left out.
  */
 function guideCandidates(ctx: RenderContext, guide: Point[], spread: number, offsets: number[]): Candidate[] {
   if (guide.length < 2 || length(guide) < spread * MIN_GUIDE) return [];
@@ -110,10 +154,22 @@ function guideCandidates(ctx: RenderContext, guide: Point[], spread: number, off
   for (const start of starts) {
     const stretch = slice(gentle, start, start + span);
     for (const offset of offsets) {
-      let path = offsetLine(stretch, offset);
-      // Read left to right.
-      if (path[path.length - 1][0] < path[0][0]) path = [...path].reverse();
-      out.push({ path, bias: -GUIDE_BONUS });
+      let line = offsetLine(stretch, offset);
+      if (line[line.length - 1][0] < line[0][0]) line = [...line].reverse();
+      const [ax, ay] = line[0];
+      const [bx, by] = line[line.length - 1];
+      const chord = Math.hypot(bx - ax, by - ay);
+      if (chord < span * 0.5) continue;
+      const angle = Math.atan2(by - ay, bx - ax);
+      const tilt = (angle * 180) / Math.PI;
+      if (Math.abs(tilt) > MAX_TILT) continue;
+      // Bow from how far the stretch's middle stands off its chord, on the chord's left-hand side.
+      const [mx, my] = [(ax + bx) / 2, (ay + by) / 2];
+      const mid = pointAlong(line, length(line) / 2).p;
+      const raw = ((mid[0] - mx) * Math.sin(angle) - (mid[1] - my) * Math.cos(angle)) / chord;
+      const bow = Math.max(-MAX_BOW, Math.min(MAX_BOW, raw));
+      // Stretch the arc's chord to the full spread, so the letters keep their spacing.
+      out.push({ path: arcPath(mx, my, angle, Math.max(chord, spread * 0.9), bow), bias: shapeCost(tilt, bow) - GUIDE_BONUS });
     }
   }
   return out;
@@ -221,7 +277,7 @@ export function layoutMetropolis(ctx: RenderContext, city: Metropolis, obstacles
       letters.push({ char, x, y });
       const box = { x0: x - widths[i] / 2, y0: y - size * 0.72, x1: x + widths[i] / 2, y1: y };
       if (!proj.inside(x, y - size * 0.36, size)) cost += 10;
-      if (ctx.water.at(x, y - size * 0.36)) cost += 1;
+      if (ctx.water.at(x, y - size * 0.36)) cost += WATER_COST;
       cost += obstacles.filter((b) => boxesOverlap(b, box)).length;
     });
     if (!best || cost < best.cost) best = { letters, size, cost };
