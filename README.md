@@ -2,7 +2,8 @@
 
 Turn any real place into an antique, hand-engraved fantasy map.
 
-**[Make a map →](https://alanvillalobos.github.io/lord-of-the-maps/)** · **[Legend of map symbols](https://alanvillalobos.github.io/lord-of-the-maps/legend.html)**
+- **[Make a map →](https://alanvillalobos.github.io/lord-of-the-maps/)**
+- [Legend](https://alanvillalobos.github.io/lord-of-the-maps/legend.html): every symbol the maps use, from trees to towns
 
 | [Brookmans Park, UK](https://alanvillalobos.github.io/lord-of-the-maps/?address=Brookmans+Park,+UK) | [Lake Placid, NY](https://alanvillalobos.github.io/lord-of-the-maps/?address=Lake+Placid,+NY) | [Boston, MA](https://alanvillalobos.github.io/lord-of-the-maps/?address=Boston,+MA) |
 | --- | --- | --- |
