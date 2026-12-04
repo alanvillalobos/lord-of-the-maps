@@ -6,7 +6,7 @@ import type { Point } from '../projection';
 import type { RenderContext } from './context';
 import { type Box, boxesOverlap } from './dom';
 import { hashString, mulberry32 } from './random';
-import { type Pen, castle, ground, house, shape, stroke } from './settlements';
+import { type Pen, castle, ground, house, shape, stroke, zoomScale } from './settlements';
 
 /**
  * Buildings and grounds that have a place on an old map, each drawn as a small picture in the same
@@ -50,20 +50,6 @@ const MAX_LANDMARKS = 14;
  * too small to find. Castles and ruins are drawn on maps of any size.
  */
 const MAX_TOWN_HALF_EXTENT_KM = 5;
-
-/**
- * The closer in the map, the larger a building is drawn beside the land around it: on a half-mile
- * map a school is the landmark of the neighbourhood, on a three-mile map one of many. Landmarks and
- * their names are drawn at their base size on maps of `MAX_TOWN_HALF_EXTENT_KM`, growing to
- * `MAX_ZOOM` times it on the smallest maps (0.5 mile radius), on a log scale in between.
- */
-const MAX_ZOOM = 1.6;
-const SMALLEST_HALF_EXTENT_KM = 0.8;
-
-function zoomScale(halfExtentKm: number): number {
-  const t = Math.log(MAX_TOWN_HALF_EXTENT_KM / halfExtentKm) / Math.log(MAX_TOWN_HALF_EXTENT_KM / SMALLEST_HALF_EXTENT_KM);
-  return 1 + (MAX_ZOOM - 1) * Math.min(1, Math.max(0, t));
-}
 
 /** Names that are always set beside their picture; a school or inn whose name finds no room is left out. */
 export const needsName = (kind: LandmarkKind) => kind === 'school' || kind === 'inn';

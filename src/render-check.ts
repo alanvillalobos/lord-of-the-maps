@@ -10,7 +10,7 @@ import { createRandom, hashString, mulberry32 } from './render/random';
 import { drawPeak, drawRelief, type PeakShape } from './render/relief';
 import { drawRoutes } from './render/routes';
 import { LANDMARK_RADIUS, drawLandmarks } from './render/landmarks';
-import { MARK_RADIUS, drawHome, drawSettlementIcon, type SettlementIcon } from './render/settlements';
+import { ICON_RADIUS, drawHome, drawSettlementIcon, type SettlementIcon } from './render/settlements';
 import { renderMap } from './render/svg';
 import { drawForestWash, drawOpenLand, drawTreeGlyph, type TreeKind } from './render/vegetation';
 import { drawWaterAreas, drawWaterways, waterMaskPaths } from './render/water';
@@ -170,16 +170,17 @@ function trees(): void {
   }
 }
 
+/** Settlement pictures from grandest to humblest; which a place gets depends on the map's scale too. */
 function settlements(): void {
   const icons: Record<SettlementIcon, [string, number]> = {
-    walledCity: ['Walled city', MARK_RADIUS.city],
-    hillCity: ['Hill city', MARK_RADIUS.city],
-    walledTown: ['Walled town', MARK_RADIUS.town],
-    marketTown: ['Market town', MARK_RADIUS.town],
-    chapel: ['Chapel', MARK_RADIUS.village],
-    cottages: ['Cottages', MARK_RADIUS.village],
-    watchtower: ['Watchtower', MARK_RADIUS.village],
-    cottage: ['Hamlet cottage', MARK_RADIUS.hamlet],
+    walledCity: ['Large city', ICON_RADIUS.walledCity],
+    hillCity: ['City', ICON_RADIUS.hillCity],
+    walledTown: ['Walled town', ICON_RADIUS.walledTown],
+    marketTown: ['Small town', ICON_RADIUS.marketTown],
+    chapel: ['Village', ICON_RADIUS.chapel],
+    cottages: ['Hamlet', ICON_RADIUS.cottages],
+    watchtower: ['Lookout', ICON_RADIUS.watchtower],
+    cottage: ['Farmstead', ICON_RADIUS.cottage],
   };
   for (const icon of Object.keys(icons) as (keyof typeof icons)[]) {
     const [name, radius] = icons[icon];
@@ -190,7 +191,8 @@ function settlements(): void {
 
 function landmarks(): void {
   const names: Record<LandmarkKind, string> = {
-    castle: 'Castle', ruins: 'Ruins', hall: 'Moot-hall', inn: 'Inn', school: 'School', steeple: 'Steeple', barrows: 'Barrows',
+    castle: 'Castle', ruins: 'Ruins', hall: 'Town hall', inn: 'Inn', school: 'School',
+    steeple: 'Place of worship', barrows: 'Cemetery',
   };
   for (const kind of LANDMARK_KINDS) {
     drawLandmarks(card('landmark-specimens', names[kind]).layer, [{ kind, x: 90, y: 49, radius: LANDMARK_RADIUS[kind] }]);

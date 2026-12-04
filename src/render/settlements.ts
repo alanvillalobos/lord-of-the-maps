@@ -1,6 +1,6 @@
 import type { Point as GeoPoint } from 'geojson';
 import { DEFAULT_DETAIL, nameScale } from '../detail';
-import { PALETTE } from '../model';
+import { PALETTE, halfExtentsKm } from '../model';
 import type { Place } from '../osm';
 import type { Point } from '../projection';
 import type { RenderContext } from './context';
@@ -8,7 +8,8 @@ import { type Box, el, handPoints, handStroke, n, polyline } from './dom';
 import { hashString, mulberry32 } from './random';
 
 /** `home`: the place stands where the home mark is drawn, so the home stands in for its picture. */
-export type SettlementMark = { place: Place; x: number; y: number; radius: number; home?: boolean };
+/** `icon`: the picture drawn for it, chosen when it is placed (none for districts and the home). */
+export type SettlementMark = { place: Place; x: number; y: number; radius: number; home?: boolean; icon?: SettlementIcon };
 
 /** All settlement marks are drawn at this multiple of their base size. */
 const MARK_SCALE = 1.8;
@@ -26,6 +27,22 @@ export const MARK_RADIUS: Record<Place['rank'], number> = {
   suburb: 2.6 * MARK_SCALE,
   neighbourhood: 2.2 * MARK_SCALE,
 };
+
+/**
+ * The closer in the map, the larger every building is drawn beside the land around it: settlement
+ * pictures and landmarks (src/render/landmarks.ts) are drawn at their base size on maps whose
+ * half-extent is 5 km (about three miles) or more, growing to `MAX_ZOOM` times it on the smallest
+ * maps (0.5 mile radius), on a log scale in between. On a half-mile map a school or a village is
+ * the landmark of the neighbourhood; on a three-mile map, one of many.
+ */
+const MAX_ZOOM = 1.6;
+const ZOOM_FROM_HALF_EXTENT_KM = 5;
+const SMALLEST_HALF_EXTENT_KM = 0.8;
+
+export function zoomScale(halfExtentKm: number): number {
+  const t = Math.log(ZOOM_FROM_HALF_EXTENT_KM / halfExtentKm) / Math.log(ZOOM_FROM_HALF_EXTENT_KM / SMALLEST_HALF_EXTENT_KM);
+  return 1 + (MAX_ZOOM - 1) * Math.min(1, Math.max(0, t));
+}
 
 /** Half-size of the home mark at the map's centre. */
 export const HOME_RADIUS = 20 * MARK_SCALE;
@@ -68,10 +85,53 @@ export function placeSettlements(ctx: RenderContext): SettlementMark[] {
       Object.assign(mark, { x: hx, y: hy, radius: HOME_RADIUS, home: true });
     }
     marks.push(mark);
-    if (!isDistrict(mark)) ctx.blocked.addBox(markBox(mark));
   }
+  // Pictures are chosen before anything is blocked out, as each picture has its own size.
+  const { halfW, halfH } = halfExtentsKm(ctx.data.request.shape);
+  const shift = scaleShift(Math.max(halfW, halfH));
+  const scale = (nameScale(ctx.detail) / nameScale(DEFAULT_DETAIL)) * zoomScale(Math.max(halfW, halfH));
+  const leading = marks.filter((m) => m.place.rank === 'city').sort((a, b) => b.place.population - a.place.population)[0];
+  for (const m of marks) {
+    if (m.home || isDistrict(m)) continue;
+    m.icon = pictureFor(m, mulberry32(hashString(`${m.place.rank}:${m.place.name}`)), m === leading, shift);
+    m.radius = ICON_RADIUS[m.icon] * scale;
+  }
+  for (const m of marks) if (!isDistrict(m)) ctx.blocked.addBox(markBox(m));
   return marks;
 }
+
+/**
+ * Settlement pictures from grandest to humblest. A place's step on this ladder starts from what kind
+ * of place it is and how important within that kind, then moves with the map's scale (`scaleShift`),
+ * so the same village is a small town on a half-mile map and a farmstead on a fifteen-mile one.
+ */
+export const LADDER = ['walledCity', 'hillCity', 'walledTown', 'marketTown', 'chapel', 'cottages', 'watchtower', 'cottage'] as const;
+
+/** Half-size of each picture at the default Names detail; its name is lettered to match (`iconRank`). */
+export const ICON_RADIUS: Record<SettlementIcon, number> = {
+  walledCity: 21 * MARK_SCALE,
+  hillCity: 17 * MARK_SCALE,
+  walledTown: 14 * MARK_SCALE,
+  marketTown: 13 * MARK_SCALE,
+  chapel: 11 * MARK_SCALE,
+  cottages: 10.5 * MARK_SCALE,
+  watchtower: 10 * MARK_SCALE,
+  cottage: 7.2 * MARK_SCALE,
+};
+
+/** The class of place whose lettering a picture's name takes. */
+export function iconRank(icon: SettlementIcon): 'city' | 'town' | 'village' | 'hamlet' {
+  const step = LADDER.indexOf(icon);
+  return step <= 1 ? 'city' : step <= 3 ? 'town' : step <= 6 ? 'village' : 'hamlet';
+}
+
+/**
+ * Steps a place moves up the ladder (negative: down) at a map's half-extent: none at 5 km (about
+ * three miles), about two and a half up on the smallest maps and two down on the largest.
+ */
+const NEUTRAL_HALF_EXTENT_KM = 5;
+const STEPS_PER_DOUBLING = 1;
+const scaleShift = (halfExtentKm: number) => STEPS_PER_DOUBLING * Math.log2(NEUTRAL_HALF_EXTENT_KM / halfExtentKm);
 
 /** The home mark's footprint, or null when the map is not centred on one specific spot. */
 export function homeBox(ctx: RenderContext): Box | null {
@@ -217,48 +277,41 @@ function dome(pen: Pen, cx: number, base: number, w: number, h: number): void {
 }
 
 /**
- * A walled city of old: a broad crenellated wall with a gatehouse and corner towers, and above it
- * the city itself, roofs crowding round a domed hall and a tall spire.
+ * A walled city of old: a broad crenellated wall with a gate and corner towers, and above it a few
+ * large forms rather than many small ones, so it reads at map size: a tall spire, a domed hall and
+ * two great roofs.
  */
 function walledCity(pen: Pen, x: number, y: number, r: number): void {
   const base = y + r * 0.7;
-  const behind = base - r * 0.3;
+  const behind = base - r * 0.35;
   const side = pen.rnd() < 0.5 ? -1 : 1;
-  house(pen, x - side * r * 0.72, behind + r * 0.05, r * 0.4, r * 0.4, r * 0.28);
-  tower(pen, x + side * r * 0.12, behind, r * 0.26, r * 1.15, 'cone');
-  dome(pen, x - side * r * 0.32, behind, r * 0.38, r * 0.42);
-  house(pen, x + side * r * 0.5, behind, r * 0.42, r * 0.5, r * 0.32);
-  house(pen, x + side * r * 0.82, behind + r * 0.08, r * 0.32, r * 0.34, r * 0.24);
-  house(pen, x - side * r * 0.05, behind + r * 0.12, r * 0.34, r * 0.36, r * 0.26);
-  wall(pen, x - r * 0.94, x + r * 0.94, base, r * 0.42);
-  tower(pen, x - r * 0.26, base, r * 0.2, r * 0.62, 'crenel');
-  tower(pen, x + r * 0.26, base, r * 0.2, r * 0.62, 'crenel');
-  tower(pen, x - r * 0.94, base, r * 0.26, r * 0.66, 'crenel');
-  tower(pen, x + r * 0.94, base, r * 0.26, r * 0.66, 'crenel');
+  house(pen, x - side * r * 0.62, behind + r * 0.05, r * 0.55, r * 0.45, r * 0.35);
+  tower(pen, x + side * r * 0.1, behind, r * 0.32, r * 1.15, 'cone');
+  dome(pen, x - side * r * 0.22, behind + r * 0.05, r * 0.42, r * 0.38);
+  house(pen, x + side * r * 0.55, behind + r * 0.05, r * 0.55, r * 0.5, r * 0.36);
+  wall(pen, x - r * 0.9, x + r * 0.9, base, r * 0.48);
+  tower(pen, x - r * 0.9, base, r * 0.34, r * 0.8, 'crenel');
+  tower(pen, x + r * 0.9, base, r * 0.34, r * 0.8, 'crenel');
   ground(pen, x - r * 1.1, x + r * 1.1, base);
 }
 
-/**
- * A hill city: houses climbing a hill in tiers inside a low ring wall, a tall tower and hall on its
- * crown.
- */
+/** A hill city: a hill ringed by a low wall, a tier of houses on its slope and a tower and hall on its crown. */
 function hillCity(pen: Pen, x: number, y: number, r: number): void {
   const base = y + r * 0.7;
-  const height = (t: number) => Math.pow(Math.sin(Math.PI * t), 0.9) * r * 0.75;
+  const height = (t: number) => Math.pow(Math.sin(Math.PI * t), 0.9) * r * 0.8;
   const hill: Point[] = [];
   for (let k = 0; k <= 14; k++) {
     const t = k / 14;
     hill.push([x - r * 1.05 + t * r * 2.1, base - height(t)]);
   }
   shape(pen, hill, PALETTE.ink, 0.18);
-  const at = (dx: number) => base - height((dx + 1.05) / 2.1) + r * 0.08;
-  // Back to front: the crown first, then each tier down the slope.
-  house(pen, x + r * 0.22, at(0.22), r * 0.4, r * 0.32, r * 0.24);
-  tower(pen, x - r * 0.12, at(-0.12), r * 0.26, r * 0.95, 'cone', pen.rnd() < 0.5);
-  for (const dx of [-0.55, 0.58]) house(pen, x + dx * r, at(dx) + r * 0.04, r * 0.36, r * 0.3, r * 0.24);
-  for (const dx of [-0.85, -0.2, 0.3, 0.86]) house(pen, x + dx * r, base - r * 0.08, r * 0.32, r * 0.28, r * 0.22);
-  wall(pen, x - r * 1.0, x - r * 0.45, base, r * 0.22);
-  wall(pen, x + r * 0.45, x + r * 1.0, base, r * 0.22);
+  const at = (dx: number) => base - height((dx + 1.05) / 2.1) + r * 0.1;
+  // Back to front: the crown, then the tier on the slope, then the wall at the foot.
+  house(pen, x + r * 0.25, at(0.25), r * 0.5, r * 0.38, r * 0.28);
+  tower(pen, x - r * 0.15, at(-0.15), r * 0.32, r * 1.0, 'cone', pen.rnd() < 0.5);
+  house(pen, x - r * 0.58, at(-0.58) + r * 0.08, r * 0.48, r * 0.38, r * 0.3);
+  house(pen, x + r * 0.62, at(0.62) + r * 0.08, r * 0.46, r * 0.36, r * 0.28);
+  wall(pen, x - r * 1.0, x + r * 1.0, base, r * 0.28);
   ground(pen, x - r * 1.1, x + r * 1.1, base);
 }
 
@@ -375,35 +428,49 @@ export function drawSettlementIcon(
 }
 
 /**
- * Which picture a settlement gets. The grander pictures go to the more important places: on each
- * map the leading city is always a walled city. Otherwise the choice is random but stable, seeded by
- * the place's name, so the same town is drawn the same way every time.
+ * Where each kind of place starts on the ladder, as the step range its importance and a random but
+ * stable roll (seeded by its name) spread it across: [grandest, humblest].
  */
-function pictureFor(m: SettlementMark, rnd: () => number, leadingCity: boolean): SettlementIcon {
+const START: Record<'city' | 'town' | 'village' | 'hamlet', [number, number]> = {
+  city: [0, 1],
+  town: [2, 3],
+  village: [4, 6],
+  hamlet: [7, 7],
+};
+
+/** The grandest step each kind of place may reach on close-in maps: a hamlet is never a city. */
+const GRANDEST: Record<'city' | 'town' | 'village' | 'hamlet', number> = { city: 0, town: 0, village: 2, hamlet: 4 };
+
+/**
+ * Which picture a settlement gets: its step on the ladder from its kind and importance, moved by
+ * `shift` for the map's scale, but no grander than `GRANDEST` for its kind. The leading city is
+ * always the grandest. Cities never fall below a walled town, so a wide map of a great city still
+ * shows it as a city among towns.
+ */
+function pictureFor(m: SettlementMark, rnd: () => number, leadingCity: boolean, shift: number): SettlementIcon {
   // Importance within its rank, 0–1 (the vector tiles' rank stands in for population).
   const importance = Math.min(1, Math.max(0, (m.place.population - 80) / 20));
   const roll = rnd() * 0.7 + importance * 0.3;
-  switch (m.place.rank) {
-    case 'city':
-      return leadingCity || roll > 0.55 ? 'walledCity' : 'hillCity';
-    case 'town':
-      return roll > 0.5 ? 'walledTown' : 'marketTown';
-    case 'village':
-      return roll > 0.6 ? 'chapel' : roll > 0.3 ? 'cottages' : 'watchtower';
-    default:
-      return 'cottage';
-  }
+  const rank = m.place.rank === 'city' || m.place.rank === 'town' || m.place.rank === 'village' ? m.place.rank : 'hamlet';
+  const [grand, humble] = START[rank];
+  let step = humble - roll * (humble - grand + 0.98) + 0.49 - shift;
+  step = Math.max(step, GRANDEST[rank]);
+  if (rank === 'city') step = Math.min(step, 2);
+  if (leadingCity) step = 0;
+  return LADDER[Math.min(LADDER.length - 1, Math.max(0, Math.round(step)))];
 }
 
 /** Layer 11: pictures of cities, towns and villages, and the home mark. Districts are only named. */
 export function drawSettlements(ctx: RenderContext, layer: SVGGElement, marks: SettlementMark[]): void {
-  const leading = marks.filter((m) => m.place.rank === 'city').sort((a, b) => b.place.population - a.place.population)[0];
   // Back to front so lower pictures overlap those above them, smaller places beneath larger.
   const order = [...marks].sort((a, b) => a.y - b.y || a.radius - b.radius);
   for (const m of order) {
     const rnd = mulberry32(hashString(`${m.place.rank}:${m.place.name}`));
     if (m.home || isDistrict(m)) continue;
-    drawSettlementIcon(layer, pictureFor(m, rnd, m === leading), m.x, m.y, m.radius, rnd);
+    // The choice took the first number of the place's own sequence; skip it here too, so each
+    // picture's freehand details are as they were before the choice moved to placement.
+    rnd();
+    drawSettlementIcon(layer, m.icon ?? 'cottage', m.x, m.y, m.radius, rnd);
   }
   if (ctx.data.request.pinpoint) {
     const [x, y] = ctx.proj.centre;

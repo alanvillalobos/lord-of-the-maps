@@ -8,7 +8,7 @@ import type { RenderContext } from './context';
 import { type Box, boxesOverlap, el, length, n, pointAlong, polyline, resample } from './dom';
 import { MIN_EDGE_PEAK, RIDGE_FOOTPRINT, type ReliefGlyph, glyphBox } from './relief';
 import { type Landmark, landmarkBox, landmarkName } from './landmarks';
-import { type SettlementMark, hasPicture, isDistrict, markBox } from './settlements';
+import { type SettlementMark, hasPicture, iconRank, isDistrict, markBox } from './settlements';
 
 /** Water smaller than this (square px) is too small to carry a name at map scale. */
 const MIN_NAMED_WATER_AREA = 1500;
@@ -178,7 +178,8 @@ function buildCandidates(
   const { proj } = ctx;
 
   for (const m of marks) {
-    const { rank, ...style } = SETTLEMENT_STYLE[m.place.rank];
+    // A pictured place is lettered to suit its picture, which the map's scale may have moved.
+    const { rank, ...style } = SETTLEMENT_STYLE[m.icon ? iconRank(m.icon) : m.place.rank];
     out.push({
       text: m.place.name,
       rank,
