@@ -5,10 +5,10 @@ Turn any real place into an antique, hand-engraved fantasy map.
 - **[Make a map →](https://alanvillalobos.github.io/lord-of-the-maps/)**
 - [Legend](https://alanvillalobos.github.io/lord-of-the-maps/legend.html): every symbol the maps use, from trees to towns
 
-| [Brookmans Park, UK](https://alanvillalobos.github.io/lord-of-the-maps/?address=Brookmans+Park,+UK) | [Lake Placid, NY](https://alanvillalobos.github.io/lord-of-the-maps/?address=Lake+Placid,+NY) |
+| [Brookmans Park, UK](https://alanvillalobos.github.io/lord-of-the-maps/?address=Brookmans+Park,+UK&s=FostA) | [Lake Placid, NY](https://alanvillalobos.github.io/lord-of-the-maps/?address=Lake+Placid,+NY) |
 | --- | --- |
 | ![Map of Brookmans Park, Hertfordshire](docs/example-brookmans-park.jpg) | ![Map of Lake Placid in the Adirondacks](docs/example-lake-placid.jpg) |
-| [**Portland, ME**](https://alanvillalobos.github.io/lord-of-the-maps/?address=Portland,+ME) | [**London, UK**](https://alanvillalobos.github.io/lord-of-the-maps/?address=London,+UK) |
+| [**Portland, ME**](https://alanvillalobos.github.io/lord-of-the-maps/?address=Portland,+ME&s=FostA) | [**London, UK**](https://alanvillalobos.github.io/lord-of-the-maps/?address=London,+UK&s=FostA) |
 | ![Map of Portland, Maine, with Casco Bay and its islands](docs/example-portland.jpg) | ![Map of central London, with LONDON lettered across the city in red](docs/example-london.jpg) |
 
 Enter an address, town or coordinates and the app draws the surrounding area from OpenStreetMap data: water, roads, railways, forests, hills and settlements in pen and ink, with old-style lettering. A street address gets a little burrow-home marking the spot.
