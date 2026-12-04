@@ -13,7 +13,8 @@ import { type Pen, castle, ground, house, shape, stroke } from './settlements';
  * pen as the settlements: castles, ruins, moot-halls (town halls), inns (pubs and guest houses),
  * schools, steeples (places of worship) and barrows (cemeteries).
  */
-export type Landmark = { kind: LandmarkKind; name?: string; x: number; y: number; radius: number };
+/** `zoom`: how much larger than its base size the picture and its name are drawn (see `zoomScale`). */
+export type Landmark = { kind: LandmarkKind; name?: string; x: number; y: number; radius: number; zoom?: number };
 
 /** Half-size of each picture at the default Names detail, in px (a village is 20, a hamlet 13, the home 36). */
 export const LANDMARK_RADIUS: Record<LandmarkKind, number> = {
@@ -50,6 +51,20 @@ const MAX_LANDMARKS = 14;
  */
 const MAX_TOWN_HALF_EXTENT_KM = 5;
 
+/**
+ * The closer in the map, the larger a building is drawn beside the land around it: on a half-mile
+ * map a school is the landmark of the neighbourhood, on a three-mile map one of many. Landmarks and
+ * their names are drawn at their base size on maps of `MAX_TOWN_HALF_EXTENT_KM`, growing to
+ * `MAX_ZOOM` times it on the smallest maps (0.5 mile radius), on a log scale in between.
+ */
+const MAX_ZOOM = 1.6;
+const SMALLEST_HALF_EXTENT_KM = 0.8;
+
+function zoomScale(halfExtentKm: number): number {
+  const t = Math.log(MAX_TOWN_HALF_EXTENT_KM / halfExtentKm) / Math.log(MAX_TOWN_HALF_EXTENT_KM / SMALLEST_HALF_EXTENT_KM);
+  return 1 + (MAX_ZOOM - 1) * Math.min(1, Math.max(0, t));
+}
+
 /** Names that are always set beside their picture; a school or inn whose name finds no room is left out. */
 export const needsName = (kind: LandmarkKind) => kind === 'school' || kind === 'inn';
 
@@ -75,8 +90,11 @@ export function landmarkName(l: Landmark): string | undefined {
     if (short.length >= 'X School'.length) name = short;
   }
   name = name.replace(/\s+/g, ' ').trim();
-  return name && name.length <= MAX_NAME_LENGTH ? name : undefined;
+  return name && name.length <= MAX_NAME_LENGTH && !PLACEHOLDER.test(name) ? name : undefined;
 }
+
+/** Names that only say what the thing is ("Classrooms", "Church"), which are not written. */
+const PLACEHOLDER = /^(the )?(classrooms?|school|church|chapel|cemetery|graveyard|pub|inn|town hall|building|portables?)$/i;
 
 /** Schools for the very young, which the tiles class with schools. */
 const PRESCHOOL = /maternelle|kindergarten|pre-?school|nursery|day ?care|\bkita\b|crèche|krippe|montessori/i;
@@ -103,7 +121,8 @@ function kindOf(f: OsmFeature): LandmarkKind | undefined {
 export function placeLandmarks(ctx: RenderContext, occupied: Box[]): Landmark[] {
   const { halfW, halfH } = halfExtentsKm(ctx.data.request.shape);
   const town = Math.max(halfW, halfH) <= MAX_TOWN_HALF_EXTENT_KM;
-  const scale = nameScale(ctx.detail) / nameScale(DEFAULT_DETAIL);
+  const zoom = zoomScale(Math.max(halfW, halfH));
+  const scale = (nameScale(ctx.detail) / nameScale(DEFAULT_DETAIL)) * zoom;
   const [cx, cy] = ctx.proj.centre;
 
   const candidates: (Landmark & { order: number; rank: number })[] = [];
@@ -134,10 +153,11 @@ export function placeLandmarks(ctx: RenderContext, occupied: Box[]): Landmark[] 
     if ((counts.get(c.kind) ?? 0) >= MAX_OF_KIND[c.kind]) continue;
     // The same place is often in the data twice, as a building and as its grounds.
     if (placed.some((p) => p.kind === c.kind && (p.name === c.name || Math.hypot(p.x - c.x, p.y - c.y) < c.radius * 2))) continue;
-    const landmark: Landmark = { kind: c.kind, name: c.name, x: c.x, y: c.y, radius: c.radius };
-    if (needsName(c.kind) && !landmarkName(landmark)) continue;
+    const at: Landmark = { kind: c.kind, name: c.name, x: c.x, y: c.y, radius: c.radius, zoom };
+    if (needsName(c.kind) && !landmarkName(at)) continue;
+    const landmark = clearSpot(at, taken);
+    if (!landmark) continue;
     const box = landmarkBox(landmark);
-    if (taken.some((b) => boxesOverlap(b, box))) continue;
     if (!isStronghold(c.kind) && ctx.water.hitsBox(box)) continue;
     placed.push(landmark);
     taken.push(box);
@@ -145,6 +165,28 @@ export function placeLandmarks(ctx: RenderContext, occupied: Box[]): Landmark[] 
     ctx.blocked.addBox(box);
   }
   return placed;
+}
+
+/** Farthest a landmark is moved, in radii, to stand clear of the home or a settlement it touches. */
+const MAX_NUDGE = 1.5;
+
+/**
+ * The landmark where it is if that is clear of `taken`; otherwise moved straight away from what it
+ * touches (a school beside the home, say) until it is clear, by at most `MAX_NUDGE` radii; or null.
+ */
+function clearSpot(l: Landmark, taken: Box[]): Landmark | null {
+  const hit = taken.find((b) => boxesOverlap(b, landmarkBox(l)));
+  if (!hit) return l;
+  let dx = l.x - (hit.x0 + hit.x1) / 2;
+  let dy = l.y - (hit.y0 + hit.y1) / 2;
+  const len = Math.hypot(dx, dy) || 1;
+  [dx, dy] = len < 1 ? [1, 0] : [dx / len, dy / len];
+  for (let step = 0.25; step <= MAX_NUDGE + 1e-9; step += 0.25) {
+    const moved = { ...l, x: l.x + dx * step * l.radius, y: l.y + dy * step * l.radius };
+    const box = landmarkBox(moved);
+    if (!taken.some((b) => boxesOverlap(b, box))) return moved;
+  }
+  return null;
 }
 
 // ---------------------------------------------------------------------------------------------

@@ -28,8 +28,11 @@ export function labelFrame(proj: MapProjection): Box {
 type Style = { size: number; italic: boolean; spacing: number; fill: string; upper?: boolean };
 
 type Anchor =
-  /** `box`: the symbol's footprint; the name is set just outside it rather than `gap` from the point. */
-  | { type: 'point'; x: number; y: number; gap: number; box?: Box }
+  /**
+   * `box`: the symbol's footprint; the name is set just outside it rather than `gap` from the point.
+   * `awayFrom`: a point the name should not face (the home, beside a landmark), tried last.
+   */
+  | { type: 'point'; x: number; y: number; gap: number; box?: Box; awayFrom?: Point }
   | { type: 'area'; x: number; y: number }
   /**
    * `curve`: the name bends along the line (rivers); otherwise it is set straight beside it.
@@ -190,19 +193,26 @@ function buildCandidates(
     });
   }
 
-  // Castles and ruins are named like villages, other buildings in a small italic hand. Every pictured
-  // building but barrows is named whenever there is room.
+  // Buildings are named upright, like settlements: castles and ruins as large as a hamlet, the rest a
+  // little smaller, and barrows in italic like other features of the land. Every pictured building but barrows is named whenever there is room.
+  // Beside the home, a landmark's name goes on its far side rather than in the gap between them.
+  const home = ctx.data.request.pinpoint ? proj.centre : undefined;
   for (const l of landmarks) {
     const text = landmarkName(l);
     if (!text) continue;
     const grand = l.kind === 'castle' || l.kind === 'ruins';
+    // Names grow half as fast as pictures, so a school's name never outgrows a village's.
+    const size = (grand ? 18 : 16) * (1 + ((l.zoom ?? 1) - 1) / 2);
     out.push({
       text,
       rank: l.kind === 'castle' ? 3.6 : l.kind === 'ruins' ? 3.9 : 6,
       population: 0,
       weight: 0,
-      style: grand ? { size: 18, italic: false, spacing: 0.3, fill: PALETTE.ink } : { size: 14, italic: true, spacing: 0.3, fill: PALETTE.ink },
-      anchor: { type: 'point', x: l.x, y: l.y, gap: l.radius + 4, box: landmarkBox(l) },
+      style: { size, italic: l.kind === 'barrows', spacing: 0.3, fill: PALETTE.ink },
+      anchor: {
+        type: 'point', x: l.x, y: l.y, gap: l.radius + 4, box: landmarkBox(l),
+        awayFrom: home && Math.hypot(l.x - home[0], l.y - home[1]) < l.radius * 8 ? home : undefined,
+      },
       pictured: l.kind !== 'barrows',
     });
   }
@@ -527,7 +537,17 @@ function attempts(c: Candidate, w: number, ctx: RenderContext): Attempt[] {
   const at = (x: number, base: number): Attempt => ({ x, y: base, box: { x0: x, y0: base - ascent, x1: x + w, y1: base + descent } });
 
   if (c.anchor.type === 'point') {
-    const { x, y, gap, box } = c.anchor;
+    const { x, y, gap, box, awayFrom } = c.anchor;
+    if (box && awayFrom) {
+      // Spots on the side facing `awayFrom` go last, keeping the usual order otherwise.
+      const near = (a: Attempt) => {
+        const cx = (a.box.x0 + a.box.x1) / 2;
+        const cy = (a.box.y0 + a.box.y1) / 2;
+        return (cx - x) * (awayFrom[0] - x) + (cy - y) * (awayFrom[1] - y) > 0;
+      };
+      const all = attempts({ ...c, anchor: { ...c.anchor, awayFrom: undefined } }, w, ctx);
+      return [...all.filter((a) => !near(a)), ...all.filter(near)];
+    }
     if (box) {
       // Settlement pictures are taller than wide and stand above their point: set the name just
       // clear of the picture on each side, centred on it, then at its corners.
