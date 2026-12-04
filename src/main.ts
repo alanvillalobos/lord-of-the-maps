@@ -6,7 +6,7 @@ import { buttonFill, workEstimate } from './fill';
 import { geocodeAddress } from './geocode';
 import { computeBounds, mapCacheKey, parseDetail, parseInput, readForm, writeForm } from './input';
 import { type Coordinates, FONT_FAMILY, MapError, type MapData, type MapRequest, type PlaceName, formatCoordinates } from './model';
-import { type RenderStats, renderMap } from './render/svg';
+import { type RenderStats, renderMapInStages } from './render/svg';
 import { readShareParams, replaceUrl, writeShareParams } from './share';
 import { fetchMapFeatures } from './tiles';
 
@@ -186,13 +186,21 @@ const nextFrame = () => new Promise<void>((resolve) => requestAnimationFrame(() 
 async function draw(data: MapData): Promise<void> {
   setProgress('Inking the map…');
   await fontsReady;
-  // Inking blocks the page, so the fill is set running towards the end before it starts.
+  // Each stage of inking blocks the page, so the fill is set running towards the end before it
+  // starts; between stages the page repaints and the progress line names the next one.
   const size = data.features.features.length;
   createFill.to(0.97, inkTime.fillMs(size));
   const started = performance.now();
   await nextFrame();
   const values = readForm(form);
-  const { svg, stats } = renderMap(data, measure, parseDetail(values), { winter: values.winter, signposts: values.signposts });
+  const { svg, stats } = await renderMapInStages(
+    data,
+    measure,
+    parseDetail(values),
+    { winter: values.winter, signposts: values.signposts },
+    setProgress,
+    nextFrame,
+  );
   inkTime.record(performance.now() - started, size);
   preview.replaceChildren(svg);
   preview.classList.add('has-map');
