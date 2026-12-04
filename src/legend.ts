@@ -273,11 +273,7 @@ function routes(): void {
   ];
   for (const [label, tags] of ways) {
     const { defs, layer, id } = card('route-specimens', label);
-    const ctx = context(defs, id, [sample.line(tags, course)]);
-    // A short railway that ends inside the map is dropped as a station spur, so let the sample's
-    // ends count as running on off the card.
-    if (tags.railway) ctx.proj = { ...proj, inside: () => false };
-    drawRoutes(ctx, layer);
+    drawRoutes(context(defs, id, [sample.line(tags, course)]), layer);
   }
 }
 
