@@ -22,7 +22,7 @@ Each layer has its own slider, with only as many stops as look different on the 
 
 | Slider | Stops (default in bold) |
 |---|---|
-| Roads | Highroads: motorway, trunk, primary and secondary · **Roads**: + tertiary · Lanes: + residential streets (residential and unclassified roads are one "minor" class in the tiles) · Tracks: + tracks and paths |
+| Roads | Highroads: motorway, trunk, primary and secondary · **Roads**: + tertiary · Lanes: + residential streets (residential and unclassified roads are one "minor" class in the tiles) · Trails: + tracks and paths |
 | Water | Rivers & lakes: rivers, canals, and lakes of at least 2,500 px² · **Streams & ponds**: + streams that are named or at least 200 px long, and ponds down to 400 px² · Brooks: + every stream and brook |
 | Mountains | Summits: 115 px spacing, only the highest peaks · **Ranges**: 64 px · Most peaks: 44 px, nearly every mapped peak (summits still keep 44 px apart, hills 31 px) |
 | Forests & fields | Tint: forest tint only · Woods: trees every 15 px, names of woods, heaths and parks · **Woods & fields**: + field, meadow, heath, scrub, orchard and reed marks, lone trees and roadside poplars |

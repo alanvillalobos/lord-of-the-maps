@@ -257,7 +257,7 @@ function water(): void {
 function routes(): void {
   const ways: [string, Tags][] = [
     ['Highroad', { highway: 'primary' }], ['Road', { highway: 'tertiary' }],
-    ['Lane', { highway: 'residential' }], ['Track', { highway: 'track' }], ['Railway', { railway: 'rail' }],
+    ['Lane', { highway: 'residential' }], ['Trail', { highway: 'track' }], ['Railway', { railway: 'rail' }],
   ];
   for (const [label, tags] of ways) {
     const { defs, layer, id } = card('route-specimens', label);

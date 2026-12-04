@@ -17,7 +17,7 @@ export const LAYERS: Record<DetailKey, Layer> = {
   roads: {
     label: 'Roads',
     standard: 2,
-    stops: ['Highroads', 'Roads', 'Lanes', 'Tracks'],
+    stops: ['Highroads', 'Roads', 'Lanes', 'Trails'],
   },
   water: {
     label: 'Water',
