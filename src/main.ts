@@ -124,7 +124,8 @@ function syncDetailLabels(): void {
 
 presetButtons.addEventListener('click', (event) => {
   const button = (event.target as HTMLElement).closest<HTMLButtonElement>('button[data-preset]');
-  if (!button) return;
+  // The sliders already match this preset: nothing would change, so don't redraw.
+  if (!button || button.getAttribute('aria-pressed') === 'true') return;
   const detail = presetDetail(button.dataset.preset as Preset);
   for (const key of DETAIL_KEYS) sliderFor(key).value = String(detail[key]);
   railwaysBox.checked = detail.railways;
