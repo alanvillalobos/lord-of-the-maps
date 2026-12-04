@@ -316,7 +316,9 @@ function tagsFor(layer: string, p: Record<string, unknown>, type: number): Props
       return isLine && (cls === 'river' || cls === 'stream' || cls === 'canal') ? { waterway: cls, name } : null;
     case 'transportation': {
       if (!isLine) return null;
-      if (cls === 'rail') return subclass === 'rail' ? { railway: 'rail' } : null;
+      // Main lines only: no yard, siding, spur or crossover track, and nothing in tunnel, which old
+      // maps leave out and which in a city is a tangle of lines under the streets.
+      if (cls === 'rail') return subclass === 'rail' && !s('service') && s('brunnel') !== 'tunnel' ? { railway: 'rail' } : null;
       // Ramps, slip roads and interchange loops are left out: each road should read as one line.
       if (s('ramp') === '1') return null;
       // One-way flags let divided roads (two carriageways) be collapsed to a single line later.

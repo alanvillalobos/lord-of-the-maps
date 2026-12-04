@@ -3,7 +3,8 @@ import { PALETTE } from '../model';
 import type { OsmFeature } from '../osm';
 import type { Point } from '../projection';
 import type { RenderContext } from './context';
-import { el, n, polyline, resample } from './dom';
+import { el, length, n, polyline, resample } from './dom';
+import { simplifyNetwork } from './network';
 
 const collection = (features: OsmFeature[]): FeatureCollection => ({ type: 'FeatureCollection', features });
 
@@ -19,8 +20,20 @@ const ROAD_STYLE = {
   track: { ink: 1.3, dash: '0.1 4.5' },
 } as const;
 
+/** Road network tidying, in canvas pixels (2048 across); see simplifyNetwork. */
+const NETWORK = { snap: 3, bridge: 16, mainBelow: 2, contract: 12, ring: 100, detour: 200, pair: 28, spur: 30, orphan: 80 };
+
 /** Track closer than this (px) to railway already drawn is part of the same corridor. */
-const RAIL_MERGE = 6;
+const RAIL_MERGE = 30;
+/**
+ * Railway left shorter than this (px) once corridors are merged, and ending loose inside the map,
+ * is a platform road or a scrap of station throat, and is dropped.
+ */
+const RAIL_SPUR = 250;
+/** A run's end within this (px) of another run is joined to it; otherwise it ends loose. */
+const RAIL_JOIN = 8;
+/** A scrap of railway shorter than this (px) is never drawn, however it connects. */
+const RAIL_SCRAP = 40;
 /** Distance between cross-ties along a railway, px. */
 const TIE_SPACING = 12;
 
@@ -33,10 +46,19 @@ function lines(f: OsmFeature): Position[][] {
 /** Layer 8: roads in four visual classes, then railways with cross-ties. Never shields or numbers. */
 export function drawRoutes(ctx: RenderContext, layer: SVGGElement): void {
   const { roads } = ctx.osm;
+  // Highroads, roads and lanes are tidied as one network (src/render/network.ts); tracks are a
+  // dotted network of their own and drawn as they come.
+  const classes = ['major', 'minor', 'street'] as const;
+  const net = simplifyNetwork(
+    classes.flatMap((name, cls) => roads[name].flatMap((f) =>
+      lines(f).map((coords) => ({ cls, oneway: f.properties.oneway === 'yes', pts: coords.map(([lon, lat]) => ctx.proj.project(lon, lat)) })))),
+    { ...NETWORK, atEdge: ([x, y]) => !ctx.proj.inside(x, y, 6) },
+  );
+  const drawn = classes.map((_, cls) => net.filter((l) => l.cls === cls).map((l) => polyline(l.pts)).join(''));
   const paths = {
-    major: roads.major.length ? ctx.proj.path(collection(roads.major)) ?? '' : '',
-    minor: roads.minor.length ? ctx.proj.path(collection(roads.minor)) ?? '' : '',
-    street: roads.street.length ? ctx.proj.path(collection(roads.street)) ?? '' : '',
+    major: drawn[0],
+    minor: drawn[1],
+    street: drawn[2],
     track: roads.track.length ? ctx.proj.path(collection(roads.track)) ?? '' : '',
   };
   const line = { fill: 'none', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' };
@@ -69,6 +91,33 @@ function drawRailways(ctx: RenderContext, layer: SVGGElement, line: Record<strin
   for (const rail of ctx.osm.railways) {
     for (const coords of lines(rail)) pieces.push(coords.map(([lon, lat]) => ctx.proj.project(lon, lat)));
   }
+  const runs = railRuns(pieces, ([x, y]) => ctx.proj.inside(x, y, 6));
+
+  let d = '';
+  let ties = '';
+  for (const run of runs) {
+    d += polyline(run);
+    const samples = resample(run, TIE_SPACING);
+    for (let i = 1; i < samples.length - 1; i++) {
+      const [ax, ay] = samples[i - 1];
+      const [bx, by] = samples[i + 1];
+      const len = Math.hypot(bx - ax, by - ay) || 1;
+      const nx = (-(by - ay) / len) * 3.2;
+      const ny = ((bx - ax) / len) * 3.2;
+      const [x, y] = samples[i];
+      ties += `M${n(x - nx)},${n(y - ny)}L${n(x + nx)},${n(y + ny)}`;
+    }
+  }
+  if (d) el('path', { ...line, d, stroke: PALETTE.ink, 'stroke-width': ROAD_STYLE.minor.ink }, layer);
+  if (ties) el('path', { d: ties, fill: 'none', stroke: PALETTE.ink, 'stroke-width': 1.1 }, layer);
+}
+
+/**
+ * Railway runs to draw, one line per corridor. Tracks are taken longest first, and any stretch near
+ * track already drawn is dropped; short spurs that end loose inside the map (platform roads, the
+ * fan of a terminus) go too. `inside` says whether a point is inside the map.
+ */
+export function railRuns(pieces: Point[][], inside: (p: Point) => boolean): Point[][] {
   const tracks = joinPieces(pieces).map((t) => resample(t, 3));
   tracks.sort((a, b) => b.length - a.length);
 
@@ -122,23 +171,25 @@ function drawRailways(ctx: RenderContext, layer: SVGGElement, line: Record<strin
     if (run.length > 1) runs.push(run);
   });
 
-  let d = '';
-  let ties = '';
-  for (const run of runs) {
-    d += polyline(run);
-    const samples = resample(run, TIE_SPACING);
-    for (let i = 1; i < samples.length - 1; i++) {
-      const [ax, ay] = samples[i - 1];
-      const [bx, by] = samples[i + 1];
-      const len = Math.hypot(bx - ax, by - ay) || 1;
-      const nx = (-(by - ay) / len) * 3.2;
-      const ny = ((bx - ax) / len) * 3.2;
-      const [x, y] = samples[i];
-      ties += `M${n(x - nx)},${n(y - ny)}L${n(x + nx)},${n(y + ny)}`;
+  // A run's end is loose if it lies inside the map and no other run passes within RAIL_JOIN of it.
+  const samples = new Map<string, number[]>();
+  const cellKey = (x: number, y: number) => `${Math.floor(x / RAIL_JOIN)},${Math.floor(y / RAIL_JOIN)}`;
+  runs.forEach((run, r) => {
+    for (const [x, y] of resample(run, RAIL_JOIN / 2)) samples.set(cellKey(x, y), [...(samples.get(cellKey(x, y)) ?? []), r]);
+  });
+  const loose = ([x, y]: Point, r: number) => {
+    if (!inside([x, y])) return false;
+    const [gx, gy] = [Math.floor(x / RAIL_JOIN), Math.floor(y / RAIL_JOIN)];
+    for (let j = gy - 1; j <= gy + 1; j++) {
+      for (let i = gx - 1; i <= gx + 1; i++) if ((samples.get(`${i},${j}`) ?? []).some((o) => o !== r)) return false;
     }
-  }
-  if (d) el('path', { ...line, d, stroke: PALETTE.ink, 'stroke-width': ROAD_STYLE.minor.ink }, layer);
-  if (ties) el('path', { d: ties, fill: 'none', stroke: PALETTE.ink, 'stroke-width': 1.1 }, layer);
+    return true;
+  };
+
+  return runs.filter((run, r) => {
+    const len = length(run);
+    return len >= RAIL_SCRAP && (len >= RAIL_SPUR || (!loose(run[0], r) && !loose(run[run.length - 1], r)));
+  });
 }
 
 /**
