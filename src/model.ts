@@ -107,6 +107,14 @@ export const PALETTE = {
   inkSoft: '#5b4631',
   /** Lanes (streets): the faintest road, so roads and highroads stand out in towns. */
   inkLight: '#8a7457',
+  /**
+   * Roads and trees are inked a little lighter than names, settlements and mountains, so those
+   * stand out above them: highroads and roads, lanes, and trails.
+   */
+  roadInk: '#5d4c39',
+  laneInk: '#a69277',
+  trailInk: '#806b53',
+  treeInk: '#5d4c39',
   water: '#aebca9',
   /** Rivers, canals and streams are inked in dark blue rather than brown-black. */
   waterInk: '#3b6994',

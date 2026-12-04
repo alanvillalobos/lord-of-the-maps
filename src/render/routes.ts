@@ -65,16 +65,16 @@ export function drawRoutes(ctx: RenderContext, layer: SVGGElement): void {
 
   // Dotted tracks first, then streets, then local roads; main roads are inked over them all.
   if (paths.track) {
-    el('path', { ...line, d: paths.track, stroke: PALETTE.inkSoft, 'stroke-width': ROAD_STYLE.track.ink, 'stroke-dasharray': ROAD_STYLE.track.dash }, layer);
+    el('path', { ...line, d: paths.track, stroke: PALETTE.trailInk, 'stroke-width': ROAD_STYLE.track.ink, 'stroke-dasharray': ROAD_STYLE.track.dash }, layer);
   }
   if (paths.street) {
-    el('path', { ...line, d: paths.street, stroke: PALETTE.inkLight, 'stroke-width': ROAD_STYLE.street.ink }, layer);
+    el('path', { ...line, d: paths.street, stroke: PALETTE.laneInk, 'stroke-width': ROAD_STYLE.street.ink }, layer);
   }
   if (paths.minor) {
-    el('path', { ...line, d: paths.minor, stroke: PALETTE.ink, 'stroke-width': ROAD_STYLE.minor.ink }, layer);
+    el('path', { ...line, d: paths.minor, stroke: PALETTE.roadInk, 'stroke-width': ROAD_STYLE.minor.ink }, layer);
   }
   if (paths.major) {
-    el('path', { ...line, d: paths.major, stroke: PALETTE.ink, 'stroke-width': ROAD_STYLE.major.ink }, layer);
+    el('path', { ...line, d: paths.major, stroke: PALETTE.roadInk, 'stroke-width': ROAD_STYLE.major.ink }, layer);
   }
 
   drawRailways(ctx, layer, line);

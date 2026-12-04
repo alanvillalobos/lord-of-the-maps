@@ -721,7 +721,7 @@ export function drawTreeGlyph(
     el('path', {
       d: glyph.outline,
       fill: PALETTE.parchment,
-      stroke: PALETTE.ink,
+      stroke: PALETTE.treeInk,
       // Pen pressure varies from tree to tree.
       'stroke-width': n(0.8 + rnd() * 0.35),
       'stroke-linejoin': 'round',
@@ -731,8 +731,8 @@ export function drawTreeGlyph(
   if (glyph.ink) {
     el('path', {
       d: glyph.ink,
-      fill: bare ? PALETTE.inkSoft : PALETTE.ink,
-      stroke: bare ? undefined : PALETTE.ink,
+      fill: bare ? PALETTE.inkSoft : PALETTE.treeInk,
+      stroke: bare ? undefined : PALETTE.treeInk,
       'stroke-width': bare ? undefined : 0.3,
       'stroke-linejoin': bare ? undefined : 'round',
     }, layer);
