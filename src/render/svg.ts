@@ -204,7 +204,8 @@ function* compose(data: MapData, measure: Measure, detail: Detail, options: Rend
   const home = marks.some((m) => m.home) ? null : homeBox(ctx);
   if (home) ctx.blocked.addBox(home);
   yield stage('Raising castles, halls and inns…');
-  const landmarks = placeLandmarks(ctx, [...marks.filter((m) => !isDistrict(m)).map(markBox), ...(home ? [home] : [])]);
+  const pictured = marks.filter((m) => !isDistrict(m));
+  const landmarks = placeLandmarks(ctx, [...pictured.map(markBox), ...(home ? [home] : [])], pictured.filter((m) => !m.home).length);
   yield stage('Finding the peaks…');
   const peaks = placePeaks(ctx);
   yield stage('Placing the names…');

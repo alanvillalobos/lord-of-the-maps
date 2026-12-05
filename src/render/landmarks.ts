@@ -47,9 +47,15 @@ const MAX_LANDMARKS = 14;
 
 /**
  * Buildings stand out only on maps of a town or less: beyond this half-extent a school or inn is
- * too small to find. Castles and ruins are drawn on maps of any size.
+ * lost among the settlements. Castles and ruins are drawn on maps of any size.
  */
 const MAX_TOWN_HALF_EXTENT_KM = 5;
+/**
+ * A larger map that is quiet (farmland, open hills, one town) has room to spare, and its schools
+ * and churches fill it: up to this half-extent (about 10 miles), when it shows few settlements.
+ */
+const MAX_QUIET_HALF_EXTENT_KM = 16;
+const MAX_QUIET_SETTLEMENTS = 5;
 
 /** Names that are always set beside their picture; a school or inn whose name finds no room is left out. */
 export const needsName = (kind: LandmarkKind) => kind === 'school' || kind === 'inn';
@@ -64,20 +70,24 @@ const MAX_NAME_LENGTH = 30;
 
 /**
  * The name written beside a landmark: without asides in brackets or after a comma ("The Market Tap
- * (Tap Social)", "Hochschule Ansbach, Campus Rothenburg"), and schools without their grade
- * ("Greenbrook Elementary School" becomes "Greenbrook School"). Steeples go unnamed: the picture
- * says enough.
+ * (Tap Social)", "Hochschule Ansbach, Campus Rothenburg"), and schools without their grade or
+ * "School", which the schoolhouse already says ("Greenbrook Elementary School" becomes
+ * "Greenbrook"). Steeples go unnamed: the picture says enough.
  */
 export function landmarkName(l: Landmark): string | undefined {
   if (!l.name || l.kind === 'steeple') return undefined;
   let name = l.name.replace(/\s*\([^)]*\)/g, '').split(/,\s/)[0];
   if (l.kind === 'school') {
-    const short = name.replace(/\b(Elementary|Primary|Middle|Junior|Senior|High|Intermediate|Infant|Public|Charter)\s+(?=School\b)/gi, '');
-    if (short.length >= 'X School'.length) name = short;
+    const short = name.replace(new RegExp(`(\\s+${GRADE.source})*(\\s+School)?\\s*$`, 'i'), '').trim();
+    // Keep a name that would be left with nothing but a grade ("High School").
+    if (short.length >= 3 && !new RegExp(`^${GRADE.source}$`, 'i').test(short)) name = short;
   }
   name = name.replace(/\s+/g, ' ').trim();
   return name && name.length <= MAX_NAME_LENGTH && !PLACEHOLDER.test(name) ? name : undefined;
 }
+
+/** The grade in a school's name, dropped with "School". */
+const GRADE = /(Elementary|Primary|Middle|Junior|Senior|High|Intermediate|Infant|Public|Charter)/;
 
 /** Names that only say what the thing is ("Classrooms", "Church"), which are not written. */
 const PLACEHOLDER = /^(the )?(classrooms?|school|church|chapel|cemetery|graveyard|pub|inn|town hall|building|portables?)$/i;
@@ -101,13 +111,15 @@ function kindOf(f: OsmFeature): LandmarkKind | undefined {
 
 /**
  * Choose and place the landmarks, clear of the settlement pictures, the home and each other.
- * `occupied`: the footprints already taken. Pictures on dry land only, except castles and ruins,
- * which may stand on an island or a moat.
+ * `occupied`: the footprints already taken. `settlements`: how many settlement pictures the map
+ * shows. Pictures on dry land only, except castles and ruins, which may stand on an island or a moat.
  */
-export function placeLandmarks(ctx: RenderContext, occupied: Box[]): Landmark[] {
+export function placeLandmarks(ctx: RenderContext, occupied: Box[], settlements: number): Landmark[] {
   const { halfW, halfH } = halfExtentsKm(ctx.data.request.shape);
-  const town = Math.max(halfW, halfH) <= MAX_TOWN_HALF_EXTENT_KM;
-  const zoom = zoomScale(Math.max(halfW, halfH));
+  const extent = Math.max(halfW, halfH);
+  const town = extent <= MAX_TOWN_HALF_EXTENT_KM ||
+    (extent <= MAX_QUIET_HALF_EXTENT_KM && settlements <= MAX_QUIET_SETTLEMENTS);
+  const zoom = zoomScale(extent);
   const scale = (nameScale(ctx.detail) / nameScale(DEFAULT_DETAIL)) * zoom;
   const [cx, cy] = ctx.proj.centre;
 
