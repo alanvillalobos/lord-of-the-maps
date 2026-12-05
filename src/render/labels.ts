@@ -371,10 +371,35 @@ function buildCandidates(
     });
   }
 
+  // An area named after something already named inside it ("Lafayette Reservoir Recreation Area"
+  // around Lafayette Reservoir) would only repeat that name, larger; it is left out.
+  const anchorPoint = (l: Candidate): Point =>
+    l.anchor.type === 'line' ? (l.anchor.fallback ?? pointAlong(l.anchor.points, length(l.anchor.points) / 2).p) : [l.anchor.x, l.anchor.y];
+  // Bounds per name, over every piece: tiles cut an area into pieces, and the name it repeats may
+  // sit in a different piece from the one being named.
+  const namedBounds = new Map<string, Box>();
+  for (const f of ctx.osm.namedNatural) {
+    const [[x0, y0], [x1, y1]] = proj.path.bounds(f);
+    const b = namedBounds.get(f.properties.name!);
+    namedBounds.set(f.properties.name!, b
+      ? { x0: Math.min(b.x0, x0), y0: Math.min(b.y0, y0), x1: Math.max(b.x1, x1), y1: Math.max(b.y1, y1) }
+      : { x0, y0, x1, y1 });
+  }
   for (const f of ctx.osm.namedNatural) {
     const a = area(f);
     const c = centroidInside(f);
     if (!c || a < 6000) continue;
+    const name = f.properties.name!.toLocaleLowerCase();
+    const b = namedBounds.get(f.properties.name!)!;
+    const words = ` ${name} `;
+    const repeats = out.some((l) => {
+      // Whole words only, and a different name: other pieces of this same area carry its own name.
+      const text = l.text.trim().toLocaleLowerCase();
+      if (!text || text === name || !words.includes(` ${text} `)) return false;
+      const [x, y] = anchorPoint(l);
+      return x >= b.x0 && x <= b.x1 && y >= b.y0 && y <= b.y1;
+    });
+    if (repeats) continue;
     out.push({
       text: f.properties.name!,
       rank: 5,
