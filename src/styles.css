@@ -102,22 +102,33 @@ label {
 .field-head {
   display: flex;
   justify-content: space-between;
-  align-items: baseline;
+  align-items: center;
 }
 
 .examples {
   position: relative;
-  font-size: 1.05rem;
-  font-style: italic;
   color: var(--ink-soft);
 }
 
+/* Drawn like a pressed detail preset button. */
 .examples summary {
   list-style: none;
   cursor: pointer;
-  text-decoration: underline;
-  text-decoration-thickness: 1px;
-  text-underline-offset: 2px;
+  padding: 2px 9px;
+  font-size: 0.92rem;
+  color: var(--parchment);
+  background: var(--ink);
+  border: 1px solid var(--ink);
+  border-radius: 2px;
+}
+
+.examples summary:hover {
+  background: #45362a;
+}
+
+.examples summary:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
 }
 
 .examples summary::-webkit-details-marker {
