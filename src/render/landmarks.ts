@@ -1,5 +1,4 @@
 import type { Point as GeoPoint } from 'geojson';
-import { DEFAULT_DETAIL, nameScale } from '../detail';
 import { PALETTE, halfExtentsKm } from '../model';
 import { LANDMARK_KINDS, type LandmarkKind, type OsmFeature, isStronghold } from '../osm';
 import type { Point } from '../projection';
@@ -16,7 +15,7 @@ import { type Pen, castle, ground, house, shape, stroke, zoomScale } from './set
 /** `zoom`: how much larger than its base size the picture and its name are drawn (see `zoomScale`). */
 export type Landmark = { kind: LandmarkKind; name?: string; x: number; y: number; radius: number; zoom?: number };
 
-/** Half-size of each picture at the default Names detail, in px (a village is 20, a hamlet 13, the home 36). */
+/** Half-size of each picture, in px (a village is 20, a hamlet 13, the home 36). */
 export const LANDMARK_RADIUS: Record<LandmarkKind, number> = {
   castle: 28,
   ruins: 21,
@@ -39,11 +38,16 @@ const REACH: Record<LandmarkKind, { half: number; up: number; down: number }> = 
 };
 
 /**
- * Most of each kind on one map, and in all. Rarer kinds are placed first, so a town's one castle
- * is never crowded out by its schools, and each kind nearest the map's centre first.
+ * Most of each kind on one map. Landmarks are taken in order of importance: the first of each kind
+ * (castles before ruins, halls, inns, schools, churches and graveyards), then the second of each,
+ * and so on, each kind nearest the map's centre first. So a town's one castle is never crowded out
+ * by its schools, and even a map with few landmarks shows a mix.
  */
 const MAX_OF_KIND: Record<LandmarkKind, number> = { castle: 4, ruins: 3, hall: 2, inn: 3, school: 4, steeple: 3, barrows: 2 };
-const MAX_LANDMARKS = 14;
+/** Most landmarks on one map at each stop of the Landmarks slider: Few, Some, Many. */
+const MAX_LANDMARKS = [5, 14, 21];
+/** At Many, each kind's limit is raised by this factor. */
+const MANY_FACTOR = 1.5;
 
 /**
  * Buildings stand out only on maps of a town or less: beyond this half-extent a school or inn is
@@ -117,13 +121,17 @@ function kindOf(f: OsmFeature): LandmarkKind | undefined {
 export function placeLandmarks(ctx: RenderContext, occupied: Box[], settlements: number): Landmark[] {
   const { halfW, halfH } = halfExtentsKm(ctx.data.request.shape);
   const extent = Math.max(halfW, halfH);
-  const town = extent <= MAX_TOWN_HALF_EXTENT_KM ||
+  // At Many, buildings are drawn on maps of any size, and more of each kind.
+  const many = ctx.detail.landmarks >= 3;
+  const town = many || extent <= MAX_TOWN_HALF_EXTENT_KM ||
     (extent <= MAX_QUIET_HALF_EXTENT_KM && settlements <= MAX_QUIET_SETTLEMENTS);
+  const factor = many ? MANY_FACTOR : 1;
+  const maxLandmarks = MAX_LANDMARKS[ctx.detail.landmarks - 1];
   const zoom = zoomScale(extent);
-  const scale = (nameScale(ctx.detail) / nameScale(DEFAULT_DETAIL)) * zoom;
+  const scale = zoom;
   const [cx, cy] = ctx.proj.centre;
 
-  const candidates: (Landmark & { order: number; rank: number })[] = [];
+  const candidates: (Landmark & { order: number; rank: number; turn: number })[] = [];
   for (const f of ctx.osm.landmarks as OsmFeature[]) {
     const kind = kindOf(f);
     if (!kind || (!town && !isStronghold(kind))) continue;
@@ -139,16 +147,20 @@ export function placeLandmarks(ctx: RenderContext, occupied: Box[], settlements:
       radius,
       order: LANDMARK_KINDS.indexOf(kind),
       rank: Number(f.properties.rank) || 99,
+      turn: 0,
     });
   }
+  // Within each kind, nearest the centre first; then take turns between kinds.
   candidates.sort((a, b) => a.order - b.order || Math.hypot(a.x - cx, a.y - cy) - Math.hypot(b.x - cx, b.y - cy) || a.rank - b.rank);
+  candidates.forEach((c, i) => { c.turn = i > 0 && candidates[i - 1].kind === c.kind ? candidates[i - 1].turn + 1 : 0; });
+  candidates.sort((a, b) => a.turn - b.turn || a.order - b.order);
 
   const placed: Landmark[] = [];
   const taken = [...occupied];
   const counts = new Map<LandmarkKind, number>();
   for (const c of candidates) {
-    if (placed.length >= MAX_LANDMARKS) break;
-    if ((counts.get(c.kind) ?? 0) >= MAX_OF_KIND[c.kind]) continue;
+    if (placed.length >= maxLandmarks) break;
+    if ((counts.get(c.kind) ?? 0) >= Math.round(MAX_OF_KIND[c.kind] * factor)) continue;
     // The same place is often in the data twice, as a building and as its grounds.
     if (placed.some((p) => p.kind === c.kind && (p.name === c.name || Math.hypot(p.x - c.x, p.y - c.y) < c.radius * 2))) continue;
     const at: Landmark = { kind: c.kind, name: c.name, x: c.x, y: c.y, radius: c.radius, zoom };
@@ -266,21 +278,24 @@ function inn(pen: Pen, x: number, y: number, r: number): void {
 function steeple(pen: Pen, x: number, y: number, r: number): void {
   const base = y + r * 0.65;
   const side = pen.rnd() < 0.5 ? -1 : 1;
-  // Nave: walls and a long pitched roof seen from the side.
-  const n0 = x + side * r * 0.2;
+  const tx = x - side * r * 0.15;
+  const hw = r * 0.22;
+  // Nave: walls and a long pitched roof seen from the side, running from behind the tower, so the
+  // church reads as one building.
+  const n0 = tx;
   const n1 = x + side * r * 1.0;
   const [nl, nr] = side > 0 ? [n0, n1] : [n1, n0];
   const wall = r * 0.42;
   const roof = r * 0.3;
   shape(pen, [[nl, base], [nl, base - wall], [nl + r * 0.08, base - wall - roof], [nr - r * 0.08, base - wall - roof], [nr, base - wall], [nr, base]]);
   stroke(pen, [[nl, base - wall], [nr, base - wall]], pen.w * 0.7);
-  for (const t of [0.3, 0.55, 0.8]) {
-    const wx = x + side * r * (0.2 + 0.8 * t);
+  // Windows along the part of the nave that shows beside the tower.
+  const shown = tx + side * hw;
+  for (const t of [0.25, 0.5, 0.75]) {
+    const wx = shown + (n1 - shown) * t;
     arch(pen, wx, base - wall * 0.25, base - wall * 0.8, r * 0.1);
   }
   // Tower in front of the nave's end, its spire with a little finial.
-  const tx = x - side * r * 0.15;
-  const hw = r * 0.22;
   const top = base - r * 1.0;
   shape(pen, [[tx - hw, base], [tx - hw, top], [tx + hw, top], [tx + hw, base]]);
   stroke(pen, [[tx - hw, top + r * 0.38], [tx + hw, top + r * 0.38]], pen.w * 0.6);

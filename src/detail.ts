@@ -1,4 +1,4 @@
-import { type Classified, type OsmFeature, type PlaceRank, isStronghold, roadClass } from './osm';
+import { type Classified, type OsmFeature, type PlaceRank, roadClass } from './osm';
 import type { MapProjection } from './projection';
 
 /**
@@ -6,7 +6,7 @@ import type { MapProjection } from './projection';
  * slider decides how much of it is drawn. Changing detail never refetches. Each layer has only as
  * many stops as look different on the map; a stop is its 1-based position.
  */
-export const DETAIL_KEYS = ['roads', 'water', 'mountains', 'forests', 'settlements', 'names'] as const;
+export const DETAIL_KEYS = ['roads', 'water', 'mountains', 'forests', 'settlements', 'landmarks'] as const;
 export type DetailKey = (typeof DETAIL_KEYS)[number];
 export type Detail = Record<DetailKey, number> & { railways: boolean };
 
@@ -39,8 +39,8 @@ export const LAYERS: Record<DetailKey, Layer> = {
     standard: 2,
     stops: ['Cities', 'Towns & villages', 'Quarters'],
   },
-  names: {
-    label: 'Names',
+  landmarks: {
+    label: 'Landmarks',
     standard: 2,
     stops: ['Few', 'Some', 'Many'],
   },
@@ -148,12 +148,13 @@ const PLACES_BY_STOP: PlaceRank[][] = [
   ['city', 'town', 'village', 'hamlet', 'suburb', 'neighbourhood'],
 ];
 
-const MAX_NAMES = [15, 40, 80];
-/** Fewer names leave room for larger ones: every label is scaled by this factor. */
-const NAME_SCALE = [1.5, 1.25, 1];
-
-export const maxNames = (detail: Detail) => MAX_NAMES[detail.names - 1];
-export const nameScale = (detail: Detail) => NAME_SCALE[detail.names - 1];
+/**
+ * Most names beyond the settlements' own (peaks, waters, areas), on any map; the other sliders
+ * decide which kinds are candidates, and busy maps are thinned to this.
+ */
+export const MAX_NAMES = 40;
+/** Every name is set at this multiple of its base size. */
+export const NAME_SCALE = 1.25;
 
 /** Poisson spacing for tree symbols in px; null means no trees, only the tint. */
 export const treeSpacing = (detail: Detail): number | null => (detail.forests >= 2 ? 15 : null);
@@ -204,7 +205,6 @@ export function applyDetail(osm: Classified, detail: Detail, proj: MapProjection
     places,
     peaks: osm.peaks,
     namedNatural: detail.forests >= 2 ? osm.namedNatural : [],
-    // Castles and ruins are rare enough to draw at every stop; other landmarks from Towns & villages on.
-    landmarks: osm.landmarks.filter((f) => detail.settlements >= 2 || isStronghold(f.properties.landmark)),
+    landmarks: osm.landmarks,
   };
 }

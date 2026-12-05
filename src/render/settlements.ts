@@ -1,5 +1,4 @@
 import type { Point as GeoPoint } from 'geojson';
-import { DEFAULT_DETAIL, nameScale } from '../detail';
 import { PALETTE, halfExtentsKm } from '../model';
 import type { Place } from '../osm';
 import type { Point } from '../projection';
@@ -15,7 +14,7 @@ export type SettlementMark = { place: Place; x: number; y: number; radius: numbe
 const MARK_SCALE = 1.8;
 
 /**
- * Sizes at the default Names detail. Each picture stands about as tall as its name's lettering
+ * Sizes in px. Each picture stands about as tall as its name's lettering
  * (0.85–1× the font size), so a cottage doesn't look lost beside its name, nor a city beside a
  * small one.
  */
@@ -76,9 +75,7 @@ export function placeSettlements(ctx: RenderContext): SettlementMark[] {
       [x, y] = ctx.proj.path.centroid(place.feature);
     }
     if (!Number.isFinite(x) || !Number.isFinite(y) || !ctx.proj.inside(x, y, 6)) continue;
-    // Pictures grow and shrink with their names, which the Names detail scales.
-    const scale = hasPicture(place.rank) ? nameScale(ctx.detail) / nameScale(DEFAULT_DETAIL) : 1;
-    const mark: SettlementMark = { place, x, y, radius: MARK_RADIUS[place.rank] * scale };
+    const mark: SettlementMark = { place, x, y, radius: MARK_RADIUS[place.rank] };
     // A place right where the home mark goes is named beside the home instead of drawn under it.
     const [hx, hy] = ctx.proj.centre;
     if (ctx.data.request.pinpoint && Math.hypot(x - hx, y - hy) < HOME_RADIUS * 1.2 && !marks.some((m) => m.home)) {
@@ -89,7 +86,7 @@ export function placeSettlements(ctx: RenderContext): SettlementMark[] {
   // Pictures are chosen before anything is blocked out, as each picture has its own size.
   const { halfW, halfH } = halfExtentsKm(ctx.data.request.shape);
   const shift = scaleShift(Math.max(halfW, halfH));
-  const scale = (nameScale(ctx.detail) / nameScale(DEFAULT_DETAIL)) * zoomScale(Math.max(halfW, halfH));
+  const scale = zoomScale(Math.max(halfW, halfH));
   const leading = marks.filter((m) => m.place.rank === 'city').sort((a, b) => b.place.population - a.place.population)[0];
   for (const m of marks) {
     if (m.home || isDistrict(m)) continue;
@@ -107,7 +104,7 @@ export function placeSettlements(ctx: RenderContext): SettlementMark[] {
  */
 export const LADDER = ['walledCity', 'hillCity', 'walledTown', 'marketTown', 'chapel', 'cottages', 'watchtower', 'cottage'] as const;
 
-/** Half-size of each picture at the default Names detail; its name is lettered to match (`iconRank`). */
+/** Half-size of each picture; its name is lettered to match (`iconRank`). */
 export const ICON_RADIUS: Record<SettlementIcon, number> = {
   walledCity: 21 * MARK_SCALE,
   hillCity: 17 * MARK_SCALE,
@@ -245,7 +242,9 @@ export function wall(pen: Pen, x0: number, x1: number, base: number, h: number):
 
 /** A short stroke of ground under a building, so it stands on the land. */
 export function ground(pen: Pen, x0: number, x1: number, base: number): void {
-  stroke(pen, [[x0, base + pen.w * 0.4], [x1, base + pen.w * 0.4]], pen.w * 0.8);
+  // A faint line, drawn in a little from each end: it settles the picture without boxing it in.
+  const inset = (x1 - x0) * 0.12;
+  stroke(pen, [[x0 + inset, base + pen.w * 0.3], [x1 - inset, base + pen.w * 0.3]], pen.w * 0.45, PALETTE.inkSoft);
 }
 
 // ---------------------------------------------------------------------------------------------

@@ -1,6 +1,6 @@
 import { geoContains } from 'd3-geo';
 import type { Feature, Point as GeoPoint, Position } from 'geojson';
-import { maxNames, nameScale } from '../detail';
+import { MAX_NAMES, NAME_SCALE } from '../detail';
 import { PALETTE } from '../model';
 import type { OsmFeature } from '../osm';
 import type { MapProjection, Point } from '../projection';
@@ -697,11 +697,11 @@ export function placeLabels(
   const markBoxes = [...marks.filter((m) => !isDistrict(m)).map(markBox), ...[...peakGlyphs.values()].map((g) => glyphBox(g.kind, g.x, g.y, g.size)), ...landmarks.map(landmarkBox)];
   const usedText = new Set<string>();
   const frame = labelFrame(ctx.proj);
-  const maxLabels = maxNames(ctx.detail);
+  const maxLabels = MAX_NAMES;
 
-  const scale = nameScale(ctx.detail);
-  // The Names limit trims peaks, streams and other names; settlements the Settlements slider chose
-  // to draw as pictures are always named, so no picture stands nameless.
+  const scale = NAME_SCALE;
+  // The limit trims peaks, streams and other names; settlements the Settlements slider chose to
+  // draw as pictures are always named, so no picture stands nameless.
   let counted = 0;
   for (const candidate of buildCandidates(ctx, marks, peakGlyphs, landmarks)) {
     if (!candidate.pictured && counted >= maxLabels) continue;

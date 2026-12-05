@@ -1,4 +1,4 @@
-import { DETAIL_KEYS, LAYERS, toStop } from './detail';
+import { type DetailKey, LAYERS, toStop } from './detail';
 import { DEFAULT_FORM, type FormValues } from './input';
 import { MAX_RADIUS_MI, MAX_SIDE_MI, MIN_RADIUS_MI, MIN_SIDE_MI } from './model';
 
@@ -12,9 +12,21 @@ import { MAX_RADIUS_MI, MAX_SIDE_MI, MIN_RADIUS_MI, MIN_SIDE_MI } from './model'
  *
  * Bits, most significant first: shape (1: rectangle); the radius, or the width then the height,
  * in tenths of a mile above the minimum (8 bits, or 9 + 9); each detail layer's stop minus one, in
- * DETAIL_KEYS order, in as few bits as its stops need; railways, winter, arrows (1 bit each); home
+ * `FIRST_KEYS` order, in as few bits as its stops need; railways, winter, arrows (1 bit each); home
  * (2 bits: 0 follows the address, 1 shown, 2 hidden). The last character is padded with zeros.
+ *
+ * Layers added later (`LATER_KEYS`) come after the home bits, each counted from its standard stop
+ * (0 is the standard), so an older link, whose padding reads as 0 or which simply ends, still
+ * decodes to the standard stop. A layer since removed (Names, 3 stops) keeps its place among the
+ * first layers: it is written as its old standard and ignored when read.
  */
+
+/** The first layers in link order; null marks the removed Names slider's 2 bits. */
+const FIRST_KEYS: (DetailKey | null)[] = ['roads', 'water', 'mountains', 'forests', 'settlements', null];
+const RETIRED_BITS = 2;
+const RETIRED_STANDARD = 1;
+/** Detail layers added after links were first shared, in the order they were added. */
+const LATER_KEYS = ['landmarks'] as const satisfies readonly DetailKey[];
 
 /** `hasPlace`: the link names a place, so the map can be drawn straight away. */
 export type SharedState = { values: FormValues; home: boolean | null; hasPlace: boolean };
@@ -48,11 +60,18 @@ function encode(values: FormValues, home: boolean | null): string {
   } else {
     push(toTenths(values.radius, DEFAULT_FORM.radius, MIN_RADIUS_MI, MAX_RADIUS_MI), RADIUS_BITS);
   }
-  for (const key of DETAIL_KEYS) push(toStop(key, values.detail[key]) - 1, stopBits(LAYERS[key].stops.length));
+  for (const key of FIRST_KEYS) {
+    if (key === null) push(RETIRED_STANDARD, RETIRED_BITS);
+    else push(toStop(key, values.detail[key]) - 1, stopBits(LAYERS[key].stops.length));
+  }
   push(values.railways ? 1 : 0, 1);
   push(values.winter ? 1 : 0, 1);
   push(values.signposts ? 1 : 0, 1);
   push(home === null ? 0 : home ? 1 : 2, HOME_BITS);
+  for (const key of LATER_KEYS) {
+    const { stops, standard } = LAYERS[key];
+    push((toStop(key, values.detail[key]) - standard + stops.length) % stops.length, stopBits(stops.length));
+  }
 
   let token = '';
   for (let i = 0; i < bits.length; i += 6) {
@@ -89,13 +108,21 @@ function decode(token: string): { values: FormValues; home: boolean | null } | n
       values.shape = 'circle';
       values.radius = fromTenths(pull(RADIUS_BITS), MIN_RADIUS_MI);
     }
-    for (const key of DETAIL_KEYS) {
-      values.detail[key] = String(toStop(key, pull(stopBits(LAYERS[key].stops.length)) + 1));
+    for (const key of FIRST_KEYS) {
+      if (key === null) pull(RETIRED_BITS);
+      else values.detail[key] = String(toStop(key, pull(stopBits(LAYERS[key].stops.length)) + 1));
     }
     values.railways = pull(1) === 1;
     values.winter = pull(1) === 1;
     values.signposts = pull(1) === 1;
     const home = pull(HOME_BITS);
+    for (const key of LATER_KEYS) {
+      const { stops, standard } = LAYERS[key];
+      const count = stopBits(stops.length);
+      // An older link may end here: the layer keeps its standard stop.
+      const offset = at + count <= bits.length ? pull(count) : 0;
+      values.detail[key] = String(toStop(key, ((standard - 1 + offset) % stops.length) + 1));
+    }
     return { values, home: home === 0 ? null : home === 1 };
   } catch {
     return null;
