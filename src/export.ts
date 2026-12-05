@@ -36,7 +36,7 @@ export function exportBaseName(request: MapRequest): string {
   const { lat, lon } = request.centre;
   const { shape } = request;
   const size = shape.kind === 'circle' ? milesText(shape.radiusKm) : `${milesText(shape.widthKm)}x${milesText(shape.heightKm)}`;
-  return `fantasy-map-${lat.toFixed(5)}-${lon.toFixed(5)}-${size}mi`;
+  return `lord-of-the-maps-${lat.toFixed(5)}-${lon.toFixed(5)}-${size}mi`;
 }
 
 /** A self-contained SVG document: inline styles, embedded fonts, XML namespaces. */
