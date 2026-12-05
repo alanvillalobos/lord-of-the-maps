@@ -339,6 +339,15 @@ button.filling:disabled {
   margin-top: 16px;
 }
 
+.exports button {
+  padding: 6px 10px;
+  font-size: 0.95rem;
+}
+
+.exports .copy-link {
+  grid-column: 1 / -1;
+}
+
 .credits {
   margin: 20px 0 0;
   font-size: 0.85rem;

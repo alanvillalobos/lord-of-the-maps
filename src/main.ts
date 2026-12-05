@@ -19,6 +19,7 @@ const errorBox = $<HTMLParagraphElement>('error');
 const preview = $<HTMLDivElement>('preview');
 const svgButton = $<HTMLButtonElement>('download-svg');
 const pngButton = $<HTMLButtonElement>('download-png');
+const copyButton = $<HTMLButtonElement>('copy-link');
 const presetButtons = $<HTMLDivElement>('presets');
 const layerSliders = $<HTMLDivElement>('detail-layers');
 const railwaysBox = $<HTMLInputElement>('railways');
@@ -186,6 +187,7 @@ function setBusy(value: boolean): void {
   const exportable = !value && current !== null;
   svgButton.disabled = !exportable;
   pngButton.disabled = !exportable;
+  copyButton.disabled = !exportable;
 }
 
 const nextFrame = () => new Promise<void>((resolve) => requestAnimationFrame(() => setTimeout(resolve, 0)));
@@ -428,6 +430,20 @@ async function runExport(kind: 'svg' | 'png'): Promise<void> {
     flushPendingRedraw();
   }
 }
+
+// Sharing: the address bar holds every setting, so the link is the map.
+let copiedTimer: ReturnType<typeof setTimeout> | undefined;
+const copyLabel = copyButton.textContent;
+copyButton.addEventListener('click', async () => {
+  try {
+    await navigator.clipboard.writeText(location.href);
+    copyButton.textContent = 'Link copied';
+  } catch {
+    copyButton.textContent = 'Copy the address bar instead';
+  }
+  clearTimeout(copiedTimer);
+  copiedTimer = setTimeout(() => (copyButton.textContent = copyLabel), 2000);
+});
 
 svgButton.addEventListener('click', () => void runExport('svg'));
 pngButton.addEventListener('click', () => void runExport('png'));
