@@ -7,7 +7,8 @@ import { geocodeAddress } from './geocode';
 import { computeBounds, mapCacheKey, parseDetail, parseInput, readForm, writeForm } from './input';
 import { type Coordinates, FONT_FAMILY, MapError, type MapData, type MapRequest, type PlaceName, formatCoordinates } from './model';
 import { type RenderStats, renderMapInStages } from './render/svg';
-import { readShareParams, replaceUrl, writeShareParams } from './share';
+import { markDrawn, readShareParams, updateUrl, writeShareParams } from './share';
+import type { FormValues } from './input';
 import { fetchMapFeatures } from './tiles';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -36,6 +37,9 @@ const pngTime = workEstimate(20000);
 let busy = false;
 let redrawPending = false;
 let current: { svg: SVGSVGElement; data: MapData } | null = null;
+/** Where the current map was drawn (`placeKey`), and whether the home followed an exact address. */
+let drawnPlace: string | null = null;
+let drawnExact = false;
 
 // ---------------------------------------------------------------------------------------------
 // Home mark: on for an exact street address, off for a town, postcode or coordinates. The
@@ -218,6 +222,7 @@ async function draw(data: MapData): Promise<void> {
   inkTime.record(performance.now() - started, size);
   showMap(svg);
   current = { svg, data };
+  markDrawn();
   setProgress(summary(data, stats));
 }
 
@@ -277,6 +282,8 @@ async function generate(): Promise<void> {
 
     const data = await loadMapData({ centre, shape: input.shape, displayName, place, pinpoint });
     await draw(data);
+    drawnPlace = placeKey(values);
+    drawnExact = exactAddress;
     createFill.finish();
   } catch (error) {
     createFill.cancel();
@@ -310,6 +317,11 @@ async function redraw(): Promise<void> {
 }
 
 function flushPendingRedraw(): void {
+  if (restorePending) {
+    restorePending = false;
+    restoreFromUrl();
+    return;
+  }
   if (!redrawPending) return;
   redrawPending = false;
   void redraw();
@@ -332,7 +344,48 @@ form.addEventListener('input', (event) => {
 // Shareable URL: the address bar always holds the current settings. Registered after the
 // listeners above, so it sees the form (and home override) once they have updated it.
 
-const syncUrl = () => replaceUrl(writeShareParams(readForm(form), homeOverride));
+const syncUrl = () => updateUrl(writeShareParams(readForm(form), homeOverride));
+
+/** The settings that need the map data fetched again when they change: the place and its size. */
+function placeKey(v: FormValues): string {
+  const where = v.mode === 'coordinates' ? [v.lat.trim(), v.lon.trim()] : [v.address.trim()];
+  const size = v.shape === 'rect' ? [v.width, v.height] : [v.radius];
+  return JSON.stringify([v.mode, ...where, v.shape, ...size]);
+}
+
+/**
+ * Back and Forward: put the entry's settings in the form and draw them, from the data in hand when
+ * only the detail or the home changed. Waits for a drawing in progress to finish.
+ */
+let restorePending = false;
+function restoreFromUrl(): void {
+  if (busy) {
+    restorePending = true;
+    return;
+  }
+  clearTimeout(redrawTimer);
+  const shared = readShareParams(new URLSearchParams(location.search));
+  writeForm(form, shared.values);
+  syncVisibility();
+  syncDetailLabels();
+  resetHome();
+  if (shared.home !== null) {
+    homeOverride = shared.home;
+    homeBox.checked = shared.home;
+    homeBox.indeterminate = false;
+  }
+  if (!shared.hasPlace) return;
+  if (current && drawnPlace === placeKey(shared.values)) {
+    const pinpoint = shared.home ?? drawnExact;
+    homeBox.checked = pinpoint;
+    homeBox.indeterminate = false;
+    current.data = { ...current.data, request: { ...current.data.request, pinpoint } };
+    void redraw();
+  } else {
+    void generate();
+  }
+}
+window.addEventListener('popstate', restoreFromUrl);
 form.addEventListener('input', syncUrl);
 form.addEventListener('change', syncUrl);
 
@@ -392,6 +445,6 @@ if (shared.home !== null) {
   homeBox.checked = shared.home;
   homeBox.indeterminate = false;
 }
-syncUrl();
+updateUrl(writeShareParams(readForm(form), homeOverride), { replace: true });
 if (shared.hasPlace) void generate();
 void removeStaleBundles();

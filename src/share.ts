@@ -163,9 +163,24 @@ export function readShareParams(params: URLSearchParams): SharedState {
   };
 }
 
-/** Rewrite the address bar without adding a history entry. */
-export function replaceUrl(params: URLSearchParams): void {
+/**
+ * History: each map drawn is one step back. An entry whose map has been drawn is marked
+ * (`markDrawn`); the first change of settings after that opens a new entry, and further changes
+ * rewrite that entry until its map is drawn in turn. So Back returns to the previous map, never to
+ * a half-typed address.
+ */
+type HistoryState = { drawn?: boolean } | null;
+
+/** Put the settings in the address bar: a new history entry after a drawn map, else in place. */
+export function updateUrl(params: URLSearchParams, options: { replace?: boolean } = {}): void {
   const query = params.toString().replace(/%2C/gi, ',');
   const url = `${location.pathname}${query ? `?${query}` : ''}${location.hash}`;
-  if (url !== `${location.pathname}${location.search}${location.hash}`) history.replaceState(history.state, '', url);
+  if (url === `${location.pathname}${location.search}${location.hash}`) return;
+  if ((history.state as HistoryState)?.drawn && !options.replace) history.pushState(null, '', url);
+  else history.replaceState(history.state, '', url);
+}
+
+/** The current history entry's map has been drawn. */
+export function markDrawn(): void {
+  history.replaceState({ drawn: true } satisfies HistoryState, '', location.href);
 }
