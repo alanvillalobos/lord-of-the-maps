@@ -99,6 +99,62 @@ label {
   cursor: pointer;
 }
 
+.examples {
+  position: relative;
+  justify-self: start;
+  font-size: 0.85rem;
+  color: var(--ink-soft);
+}
+
+.examples summary {
+  list-style: none;
+  cursor: pointer;
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 2px;
+}
+
+.examples summary::-webkit-details-marker {
+  display: none;
+}
+
+.examples ul {
+  position: absolute;
+  z-index: 10;
+  top: calc(100% + 4px);
+  left: 0;
+  margin: 0;
+  padding: 6px 0;
+  display: grid;
+  grid-template-columns: auto auto;
+  align-items: baseline;
+  width: max-content;
+  list-style: none;
+  background: var(--parchment);
+  border: 1px solid var(--parchment-shadow);
+  box-shadow: 0 4px 12px rgb(43 33 24 / 0.25);
+}
+
+.examples li {
+  display: contents;
+}
+
+.examples a {
+  padding: 3px 12px;
+  color: var(--ink);
+  font-size: 0.95rem;
+  text-decoration: none;
+}
+
+.examples a:hover,
+.examples a:focus-visible {
+  text-decoration: underline;
+}
+
+.examples .hint {
+  padding-right: 12px;
+}
+
 .field-note {
   grid-column: 1 / -1;
   margin: 0;

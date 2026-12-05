@@ -388,6 +388,27 @@ function restoreFromUrl(): void {
   }
 }
 window.addEventListener('popstate', restoreFromUrl);
+
+// Examples: each is a share link, drawn in place (a new history step) rather than reloading.
+const examples = $<HTMLDetailsElement>('examples');
+examples.addEventListener('click', (event) => {
+  const link = (event.target as HTMLElement).closest('a');
+  if (!link || event.metaKey || event.ctrlKey || event.shiftKey || event.button !== 0) return;
+  event.preventDefault();
+  examples.open = false;
+  updateUrl(new URL(link.href).searchParams);
+  restoreFromUrl();
+});
+document.addEventListener('click', (event) => {
+  if (examples.open && !examples.contains(event.target as Node)) examples.open = false;
+});
+document.addEventListener('keydown', (event) => {
+  if (event.key === 'Escape' && examples.open) {
+    examples.open = false;
+    examples.querySelector('summary')?.focus();
+  }
+});
+
 form.addEventListener('input', syncUrl);
 form.addEventListener('change', syncUrl);
 
