@@ -1,6 +1,6 @@
 import { DAY_MS, cacheGet, cacheSet } from './cache';
 import { normalizeAddress } from './input';
-import { type Coordinates, MapError, type PlaceName } from './model';
+import { type Bounds, type Coordinates, MapError, type PlaceName } from './model';
 
 /** `exactAddress`: the result is one house or building (a street address), not a town, postcode or landmark. */
 export type GeocodeResult = { centre: Coordinates; displayName: string; exactAddress: boolean; place: PlaceName };
@@ -16,7 +16,8 @@ const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /** One Nominatim lookup per submitted address, never more than one request per second. */
 export async function geocodeAddress(address: string): Promise<GeocodeResult> {
-  const key = `geocode:${normalizeAddress(address)}`;
+  // v2: island results carry the island's bounds.
+  const key = `geocode:v2:${normalizeAddress(address)}`;
   const cached = await cacheGet<GeocodeResult>(key);
   if (cached) return cached;
 
@@ -47,6 +48,7 @@ export async function geocodeAddress(address: string): Promise<GeocodeResult> {
     display_name?: string;
     name?: string;
     addresstype?: string;
+    boundingbox?: string[];
     address?: Address;
   };
   const lat = Number(first.lat);
@@ -54,14 +56,26 @@ export async function geocodeAddress(address: string): Promise<GeocodeResult> {
   if (!Number.isFinite(lat) || !Number.isFinite(lon)) throw new MapError('address-not-found');
 
   const exactAddress = Boolean(first.address?.house_number) || EXACT_TYPES.has(first.addresstype ?? '');
+  const place = placeName(first, exactAddress, address);
+  const island = ISLAND_TYPES.has(first.addresstype ?? '') ? boundsOf(first.boundingbox) : null;
+  if (island && place.kind === 'place') place.island = island;
   const result: GeocodeResult = {
     centre: { lat, lon },
     displayName: first.display_name?.trim() || address,
     exactAddress,
-    place: placeName(first, exactAddress, address),
+    place,
   };
   await cacheSet(key, result, 30 * DAY_MS);
   return result;
+}
+
+/** Nominatim address types for an island, lettered across the map like a realm. */
+const ISLAND_TYPES = new Set(['island', 'archipelago']);
+
+/** Nominatim's bounding box, [south, north, west, east] as strings; null when unreadable. */
+function boundsOf(box: string[] | undefined): Bounds | null {
+  const [south, north, west, east] = (box ?? []).map(Number);
+  return [south, north, west, east].every(Number.isFinite) ? { south, north, west, east } : null;
 }
 
 type Address = Partial<Record<

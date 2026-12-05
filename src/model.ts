@@ -12,7 +12,7 @@ export type MapShape =
  */
 export type PlaceName =
   | { kind: 'address'; title: string; region: string }
-  | { kind: 'place'; title: string; region: string }
+  | { kind: 'place'; title: string; region: string; island?: Bounds }
   | { kind: 'postcode'; title: string; region: string; postcode: string }
   | { kind: 'coordinates' };
 

@@ -10,6 +10,7 @@ import type { ReliefGlyph } from './relief';
  * A map drawn inside a great city (London, Paris, New York) names the city across the whole map
  * in large, widely spaced capitals, as old maps letter a realm, rather than putting a castle at
  * the one point OSM gives for it, which on such a map reads as a duplicate of its districts.
+ * A map of an island (Yakushima, Pantelleria) letters the island the same way.
  */
 
 /** The tiles' importance rank stands in for population as `100 - rank`: ranks 1–3 are metropolises. */
@@ -19,13 +20,24 @@ const MAX_HALF_EXTENT_KM = toKm(8);
 /** How near the centre the city's point must be, as a fraction of the map's radius. */
 const MAX_OFFSET = 0.5;
 
-export type Metropolis = { place: Place; x: number; y: number };
+/**
+ * `place`: the city's own point, left out of the settlements (null for an island). `spread`: the
+ * length of the curve the letters spread along, in pixels.
+ */
+export type Metropolis = { name: string; place: Place | null; spread: number };
+
+/** An island lettered across the map must span at least this share of the map's diameter. */
+const MIN_ISLAND_SHARE = 0.4;
 
 /**
  * The great city the map lies inside, if any. When the map was named after a place, the city must
  * appear in that name or the region beneath it, so a map of Jersey City is not lettered New York.
  */
 export function findMetropolis(ctx: RenderContext): Metropolis | null {
+  return findCity(ctx) ?? findIsland(ctx);
+}
+
+function findCity(ctx: RenderContext): Metropolis | null {
   const { proj, data } = ctx;
   const { halfW, halfH } = halfExtentsKm(data.request.shape);
   if (Math.max(halfW, halfH) > MAX_HALF_EXTENT_KM) return null;
@@ -40,9 +52,30 @@ export function findMetropolis(ctx: RenderContext): Metropolis | null {
     const [x, y] = proj.project(lon, lat);
     const offset = Math.hypot(x - proj.centre[0], y - proj.centre[1]) / proj.radius;
     if (offset > MAX_OFFSET || (best && offset >= best.offset)) continue;
-    best = { place: p, x, y, offset };
+    best = { name: p.name, place: p, spread: SPREAD * proj.radius, offset };
   }
-  return best && { place: best.place, x: best.x, y: best.y };
+  return best && { name: best.name, place: best.place, spread: best.spread };
+}
+
+/**
+ * The island the map was named after, when it fills enough of the map to carry its name. The
+ * letters spread along most of the island's longer side, never beyond the usual spread, so a small
+ * island's name stays on its land.
+ */
+function findIsland(ctx: RenderContext): Metropolis | null {
+  const { proj, data } = ctx;
+  const { place } = data.request;
+  if (place.kind !== 'place' || !place.island) return null;
+  const { south, west, north, east } = place.island;
+  const [x0, y0] = proj.project(west, north);
+  const [x1, y1] = proj.project(east, south);
+  // Only the part of the island on the map counts.
+  const { x0: fx0, y0: fy0, x1: fx1, y1: fy1 } = proj.frame;
+  const w = Math.min(x1, fx1) - Math.max(x0, fx0);
+  const h = Math.min(y1, fy1) - Math.max(y0, fy0);
+  const long = Math.max(w, h);
+  if (long < MIN_ISLAND_SHARE * 2 * proj.radius) return null;
+  return { name: place.title, place: null, spread: Math.min(SPREAD * proj.radius, 0.85 * long) };
 }
 
 /** One upright letter of the lettering, centred on (x, y) at the baseline. */
@@ -241,11 +274,11 @@ export function layoutMetropolis(ctx: RenderContext, city: Metropolis, obstacles
   const { proj, measure } = ctx;
   // Letters, each with the number of gaps before it: none for the first, WORD_GAP after a space.
   const glyphs: { char: string; gaps: number }[] = [];
-  for (const word of city.place.name.toLocaleUpperCase().split(/\s+/).filter(Boolean)) {
+  for (const word of city.name.toLocaleUpperCase().split(/\s+/).filter(Boolean)) {
     [...word].forEach((char, i) => glyphs.push({ char, gaps: glyphs.length === 0 ? 0 : i === 0 ? WORD_GAP : 1 }));
   }
   const r = proj.radius;
-  const spread = SPREAD * r;
+  const { spread } = city;
   const sum = (xs: number[]) => xs.reduce((a, b) => a + b, 0);
   const gapUnits = sum(glyphs.map((g) => g.gaps));
   let size = r * SIZE;
