@@ -91,12 +91,17 @@ export function groupAcrossTiles(ctx: RenderContext, features: OsmFeature[]): Os
   return [...groups.values()];
 }
 
-/** Outline path data for polygon features, without tile seams. */
-export function outlinePath(ctx: RenderContext, features: OsmFeature[]): string {
+/**
+ * Outline path data for polygon features, without tile seams. A `tolerance` (px) thins the points:
+ * a detailed coast can carry a point every pixel, more than the map can show and slow to paint.
+ */
+export function outlinePath(ctx: RenderContext, features: OsmFeature[], tolerance = 0): string {
   let d = '';
   for (const f of features) {
     for (const rings of projectPolygons(ctx, f.geometry)) {
-      for (const ring of rings) for (const run of outlineRuns(ctx, ring)) d += polyline(run);
+      for (const ring of rings) {
+        for (const run of outlineRuns(ctx, ring)) d += polyline(tolerance > 0 ? simplify(run, tolerance) : run);
+      }
     }
   }
   return d;
@@ -211,14 +216,24 @@ function touches(ctx: RenderContext, a: OsmFeature[], b: OsmFeature[], gap = 3):
   const [[bx0, by0], [bx1, by1]] = boxOf(b);
   if (ax0 > bx1 + gap || bx0 > ax1 + gap || ay0 > by1 + gap || by0 > ay1 + gap) return false;
   const ringsOf = (body: OsmFeature[]) => body.flatMap((f) => projectPolygons(ctx, f.geometry));
-  const bPolys = ringsOf(b);
+  // Only the stretches of b's outline near a can come within `gap` of it: a sea's coast may have
+  // tens of thousands of points, and measuring every one against every point of a pond was slow.
+  const [lo, hi] = [[ax0 - gap, ay0 - gap], [ax1 + gap, ay1 + gap]];
+  const near = (p: Point, q: Point) =>
+    Math.max(p[0], q[0]) >= lo[0] && Math.min(p[0], q[0]) <= hi[0] && Math.max(p[1], q[1]) >= lo[1] && Math.min(p[1], q[1]) <= hi[1];
+  const others = ringsOf(b).map((poly) => {
+    const ring = poly[0];
+    const segments: [Point, Point][] = [];
+    for (let i = 1; i < ring.length; i++) if (near(ring[i - 1], ring[i])) segments.push([ring[i - 1], ring[i]]);
+    return { ring, segments };
+  });
   for (const poly of ringsOf(a)) {
-    for (const p of resample(poly[0], 2)) {
-      for (const other of bPolys) {
-        if (pointInRing(p[0], p[1], other[0])) return true;
-        const ring = other[0];
-        for (let i = 1; i < ring.length; i++) if (segmentDistance(p[0], p[1], ring[i - 1], ring[i]) < gap) return true;
-      }
+    const points = resample(poly[0], 2);
+    if (points.length === 0) continue;
+    for (const { ring, segments } of others) {
+      if (points.some(([x, y]) => segments.some(([s, t]) => segmentDistance(x, y, s, t) < gap))) return true;
+      // Nowhere near b's outline, so a lies wholly inside b or wholly outside it: one point decides.
+      if (pointInRing(points[0][0], points[0][1], ring)) return true;
     }
   }
   return false;
@@ -262,8 +277,9 @@ export function drawWaterAreas(ctx: RenderContext, layer: SVGGElement): void {
   // outline's outer 1.4 px shows. Where pieces of one lake touch or overlap their shared edges
   // vanish under the water, and slivers of land under 3 px between them close up instead of
   // showing as a heavy double line.
-  const shore = outlinePath(ctx, water);
   const grow = 1.5;
+  // Thinned well inside the grown margin, so the water still covers the outline's inner edge.
+  const shore = outlinePath(ctx, water, 0.6);
   const round = { 'stroke-linejoin': 'round', 'stroke-linecap': 'round' } as const;
   el('path', { d: shore, fill: 'none', stroke: PALETTE.ink, 'stroke-width': 2 * (grow + 1.4), ...round }, layer);
   el('path', { d: ctx.proj.path(collection(water)) ?? '', fill: PALETTE.water, 'fill-rule': 'nonzero' }, layer);

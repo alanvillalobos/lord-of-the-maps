@@ -794,12 +794,14 @@ export function drawTrees(
   const offRoad = (x: number, y: number, size: number, kind: TreeKind) =>
     !roads.hitsBox({ x0: x - size * 0.4, y0: y - size * TALL[kind], x1: x + size * 0.4, y1: y });
 
-  // Willows line the water: a band either side of every river, canal, stream, lake and marsh.
+  // Willows line fresh water: a band either side of every river, canal, stream, lake and marsh.
+  // Not the sea: willows don't grow on the shore, and stroking a long, detailed coastline with a
+  // wide pen is very slow in Safari (an island's whole coast took seconds).
   const riverside = new Mask(width, height);
   // About one tree's width either side of the water: only the trees right on the bank.
   const bank = Math.max(14, spacing * 1.2) * 2;
   const { river, canal, stream } = ctx.osm.waterways;
-  const wet = [...ctx.osm.waterAreas, ...ctx.osm.openLand.wetland];
+  const wet = [...ctx.osm.waterAreas.filter((f) => f.properties.water !== 'ocean'), ...ctx.osm.openLand.wetland];
   riverside.paint([
     { d: ctx.proj.path(collection([...river, ...canal, ...stream])) ?? '', strokeWidth: bank },
     ...(wet.length ? [{ d: ctx.proj.path(collection(wet)) ?? '', fill: true, strokeWidth: bank }] : []),
