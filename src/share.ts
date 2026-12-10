@@ -138,6 +138,12 @@ export function writeShareParams(values: FormValues, home: boolean | null, cente
     params.set('address', values.address.trim());
   }
   if (center) params.set('center', `${center.lat},${center.lon}`);
+  // The compact token stores tenths. Proportional zoom can produce finer dimensions.
+  const sizes = values.shape === 'rect' ? ['width', 'height'] as const : ['radius'] as const;
+  for (const key of sizes) {
+    const miles = Number(values[key]);
+    if (Number.isFinite(miles) && !Number.isInteger(miles * 10)) params.set(key, String(miles));
+  }
   const token = encode(values, home);
   if (token !== encode(DEFAULT_FORM, null)) params.set('s', token);
   return params;
@@ -158,10 +164,19 @@ export function readShareParams(params: URLSearchParams): SharedState {
   const coordinates = lat !== '' || lon !== '';
   const hasPlace = coordinates ? lat !== '' && lon !== '' : address !== '';
   const settings = decode(params.get('s') ?? '') ?? { values: DEFAULT_FORM, home: null };
+  const values = { ...settings.values };
+  const sizes = values.shape === 'rect' ? ['width', 'height'] as const : ['radius'] as const;
+  for (const key of sizes) {
+    const raw = params.get(key);
+    const miles = Number(raw);
+    const min = key === 'radius' ? MIN_RADIUS_MI : MIN_SIDE_MI;
+    const max = key === 'radius' ? MAX_RADIUS_MI : MAX_SIDE_MI;
+    if (raw && miles >= min && miles <= max) values[key] = String(miles);
+  }
 
   return {
     values: {
-      ...settings.values,
+      ...values,
       mode: coordinates ? 'coordinates' : 'address',
       address,
       lat,

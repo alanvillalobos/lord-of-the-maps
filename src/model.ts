@@ -59,6 +59,22 @@ export const DEFAULT_RADIUS_MI = 5;
 export const MAX_ABS_LATITUDE = 85;
 export const MIN_SIDE_MI = 1;
 export const MAX_SIDE_MI = 30;
+
+/** Zoom by half a mile in radius or along the rectangle's longer side. */
+export function zoomShape(shape: MapShape, direction: -1 | 1): MapShape | undefined {
+  const step = direction * 0.5;
+  if (shape.kind === 'circle') {
+    const radius = Number((toMiles(shape.radiusKm) + step).toFixed(12));
+    if (radius >= MIN_RADIUS_MI && radius <= MAX_RADIUS_MI) return { kind: 'circle', radiusKm: toKm(radius) };
+    return;
+  }
+  const longest = Math.max(shape.widthKm, shape.heightKm);
+  const scale = (longest + toKm(step)) / longest;
+  const width = Number(toMiles(shape.widthKm * scale).toFixed(12));
+  const height = Number(toMiles(shape.heightKm * scale).toFixed(12));
+  if (Math.min(width, height) < MIN_SIDE_MI || Math.max(width, height) > MAX_SIDE_MI) return;
+  return { kind: 'rect', widthKm: toKm(width), heightKm: toKm(height) };
+}
 /** Longest rectangle side may be at most this many times the shortest. */
 export const MAX_ASPECT = 3;
 

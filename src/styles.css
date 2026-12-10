@@ -525,6 +525,8 @@ button.filling:disabled {
 .pan-south { bottom: 2px; }
 .pan-west { left: 2px; }
 .pan-east { right: 2px; }
+#zoom-in { top: 2px; right: 2px; }
+#zoom-out { bottom: 2px; right: 2px; }
 
 .pan-controls[data-input='mouse-active'] button,
 .pan-controls[data-input='touch'] button,

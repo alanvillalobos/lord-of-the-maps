@@ -5,7 +5,7 @@ import { download, exportBaseName, renderPng, serializeSvg } from './export';
 import { buttonFill, workEstimate } from './fill';
 import { geocodeAddress } from './geocode';
 import { computeBounds, mapCacheKey, parseDetail, parseInput, readForm, writeForm } from './input';
-import { type Coordinates, FONT_FAMILY, MapError, type MapData, type MapRequest, type PlaceName, formatCoordinates } from './model';
+import { type Coordinates, FONT_FAMILY, MapError, type MapData, type MapRequest, type MapShape, type PlaceName, formatCoordinates, toMiles, zoomShape } from './model';
 import { type RenderStats, renderMapInStages } from './render/svg';
 import { markDrawn, readShareParams, updateUrl, writeShareParams } from './share';
 import type { FormValues } from './input';
@@ -29,6 +29,10 @@ const panSteps = [
   { button: $<HTMLButtonElement>('pan-east'), dx: 1, dy: 0 },
 ];
 const PAN_FRACTION = 0.1;
+const zoomSteps = [
+  { button: $<HTMLButtonElement>('zoom-in'), direction: -1 },
+  { button: $<HTMLButtonElement>('zoom-out'), direction: 1 },
+] as const;
 const svgButton = $<HTMLButtonElement>('download-svg');
 const pngButton = $<HTMLButtonElement>('download-png');
 const copyButton = $<HTMLButtonElement>('copy-link');
@@ -316,11 +320,14 @@ function syncMapNavigation(): void {
   const hasMatchingMap = current !== null && drawnPlace === placeKey(readForm(form));
   panControls.hidden = !hasMatchingMap;
   for (const { button } of panSteps) button.setAttribute('aria-disabled', String(busy));
+  for (const { button, direction } of zoomSteps) {
+    button.disabled = busy || !current || !zoomShape(current.data.request.shape, direction);
+  }
   mapPosition.hidden = !hasMatchingMap || !centerOverride;
   if (centerOverride) mapCenter.value = formatCoordinates(centerOverride);
 }
 
-async function moveMap(nextCenter?: Coordinates): Promise<void> {
+async function moveMap(nextCenter?: Coordinates, nextShape?: MapShape): Promise<void> {
   if (!current || busy || panControls.hidden) return;
   const { request } = current.data;
   const center = nextCenter ?? request.homeLocation ?? request.centre;
@@ -331,9 +338,17 @@ async function moveMap(nextCenter?: Coordinates): Promise<void> {
   setBusy(true);
   createFill.start();
   try {
-    const data = await loadMapData({ ...request, centre: center, displayName });
+    const data = await loadMapData({ ...request, centre: center, shape: nextShape ?? request.shape, displayName });
     await draw(data, () => {
       centerOverride = nextCenter;
+      if (nextShape) {
+        const miles = (km: number) => String(Number(toMiles(km).toFixed(12)));
+        if (nextShape.kind === 'circle') $<HTMLInputElement>('radius').value = miles(nextShape.radiusKm);
+        else {
+          $<HTMLInputElement>('width').value = miles(nextShape.widthKm);
+          $<HTMLInputElement>('height').value = miles(nextShape.heightKm);
+        }
+      }
       drawnPlace = placeKey(readForm(form));
       syncUrl();
     });
@@ -358,6 +373,12 @@ for (const { button, dx, dy } of panSteps) {
   });
 }
 recenterButton.addEventListener('click', () => void moveMap());
+for (const { button, direction } of zoomSteps) {
+  button.addEventListener('click', () => {
+    const shape = current && zoomShape(current.data.request.shape, direction);
+    if (shape) void moveMap(centerOverride, shape);
+  });
+}
 
 let panIdleTimer: ReturnType<typeof setTimeout> | undefined;
 let lastMouseX: number | undefined;

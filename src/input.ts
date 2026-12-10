@@ -121,7 +121,7 @@ export function parseShape(values: FormValues): MapShape {
   if (!valid(widthMi) || !valid(heightMi)) {
     throw new MapError('invalid-input', `Width and height must each be between ${MIN_SIDE_MI} and ${MAX_SIDE_MI} miles.`);
   }
-  if (Math.max(widthMi, heightMi) / Math.min(widthMi, heightMi) > MAX_ASPECT) {
+  if (Math.max(widthMi, heightMi) - MAX_ASPECT * Math.min(widthMi, heightMi) > 1e-10) {
     throw new MapError('invalid-input', `The longer side can be at most ${MAX_ASPECT} times the shorter side.`);
   }
   return { kind: 'rect', widthKm: toKm(widthMi), heightKm: toKm(heightMi) };
