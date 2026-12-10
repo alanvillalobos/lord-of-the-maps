@@ -14,6 +14,8 @@ export type MapProjection = {
   height: number;
   /** Projected input coordinate. */
   centre: Point;
+  /** Projected home mark, when enabled and within the chart. */
+  home?: Point;
   /** Circle maps: projected radius in pixels. Rectangles: half the shorter side. */
   radius: number;
   /** Projected bounding box of the requested area (the map frame for rectangles). */
@@ -60,6 +62,11 @@ export function createProjection(data: MapData): MapProjection {
   const halfWidthPx = Math.hypot(east[0] - centre[0], east[1] - centre[1]);
   const isCircle = request.shape.kind === 'circle';
   const radius = isCircle ? halfWidthPx : Math.min(x1 - x0, y1 - y0) / 2;
+  const inside: MapProjection['inside'] = isCircle
+    ? (x, y, margin = 0) => Math.hypot(x - centre[0], y - centre[1]) <= radius - margin
+    : (x, y, margin = 0) => x >= x0 + margin && x <= x1 - margin && y >= y0 + margin && y <= y1 - margin;
+  const homeLocation = request.homeLocation ?? request.centre;
+  const home = request.pinpoint ? project(homeLocation.lon, homeLocation.lat) : undefined;
 
   // Two adjacent tile corners give the grid origin and spacing in SVG pixels.
   const z = data.tileZoom;
@@ -79,13 +86,12 @@ export function createProjection(data: MapData): MapProjection {
     width,
     height,
     centre,
+    home: home && inside(...home) ? home : undefined,
     radius,
     frame,
     pxPerKm: halfWidthPx / halfW,
     project,
     onTileEdge: (x, y, tol = 0.6) => nearGrid(x, gx0, gx1 - gx0, tol) || nearGrid(y, gy0, gy1 - gy0, tol),
-    inside: isCircle
-      ? (x, y, margin = 0) => Math.hypot(x - centre[0], y - centre[1]) <= radius - margin
-      : (x, y, margin = 0) => x >= x0 + margin && x <= x1 - margin && y >= y0 + margin && y <= y1 - margin,
+    inside,
   };
 }

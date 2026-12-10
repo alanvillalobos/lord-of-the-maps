@@ -198,7 +198,7 @@ function buildCandidates(
   // Buildings are named upright, like settlements: castles and ruins as large as a hamlet, the rest a
   // little smaller, and barrows in italic like other features of the land. Every pictured building but barrows is named whenever there is room.
   // Beside the home, a landmark's name goes on its far side rather than in the gap between them.
-  const home = ctx.data.request.pinpoint ? proj.centre : undefined;
+  const home = proj.home;
   for (const l of landmarks) {
     const text = landmarkName(l);
     if (!text) continue;

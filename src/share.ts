@@ -1,11 +1,11 @@
 import { type DetailKey, LAYERS, toStop } from './detail';
 import { DEFAULT_FORM, type FormValues } from './input';
-import { MAX_RADIUS_MI, MAX_SIDE_MI, MIN_RADIUS_MI, MIN_SIDE_MI } from './model';
+import { type Coordinates, MAX_ABS_LATITUDE, MAX_RADIUS_MI, MAX_SIDE_MI, MIN_RADIUS_MI, MIN_SIDE_MI } from './model';
 
 /**
  * Shareable links: every setting lives in the page's query string (and nowhere else), so a copied
- * URL reproduces the same map. The place stays readable; everything else is packed bit by bit into
- * one short base64url token, `s`, left out when every setting is at its default:
+ * URL reproduces the same map. The place and optional panned center stay readable. The other
+ * settings are packed into one short base64url token, `s`, left out when they are all at defaults:
  *
  *   ?address=Keswick&s=EastA            a 4-mile circle, every other setting at its default
  *   ?lat=54.6&lon=-3.13&s=m4odVG        a 12 × 9 mile rectangle at Full detail, no railways, no home
@@ -28,8 +28,8 @@ const RETIRED_STANDARD = 1;
 /** Detail layers added after links were first shared, in the order they were added. */
 const LATER_KEYS = ['landmarks'] as const satisfies readonly DetailKey[];
 
-/** `hasPlace`: the link names a place, so the map can be drawn straight away. */
-export type SharedState = { values: FormValues; home: boolean | null; hasPlace: boolean };
+/** `center` overrides the location's center after panning. */
+export type SharedState = { values: FormValues; home: boolean | null; hasPlace: boolean; center?: Coordinates };
 
 const ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
 const RADIUS_BITS = 8;
@@ -129,7 +129,7 @@ function decode(token: string): { values: FormValues; home: boolean | null } | n
   }
 }
 
-export function writeShareParams(values: FormValues, home: boolean | null): URLSearchParams {
+export function writeShareParams(values: FormValues, home: boolean | null, center?: Coordinates): URLSearchParams {
   const params = new URLSearchParams();
   if (values.mode === 'coordinates') {
     if (values.lat.trim()) params.set('lat', values.lat.trim());
@@ -137,9 +137,17 @@ export function writeShareParams(values: FormValues, home: boolean | null): URLS
   } else if (values.address.trim()) {
     params.set('address', values.address.trim());
   }
+  if (center) params.set('center', `${center.lat},${center.lon}`);
   const token = encode(values, home);
   if (token !== encode(DEFAULT_FORM, null)) params.set('s', token);
   return params;
+}
+
+function readCenter(value: string | null): Coordinates | undefined {
+  const parts = value?.split(',').map((part) => part.trim());
+  if (parts?.length !== 2 || parts.some((part) => !part)) return undefined;
+  const [lat, lon] = parts.map(Number);
+  if (Math.abs(lat) <= MAX_ABS_LATITUDE && Math.abs(lon) <= 180) return { lat, lon };
 }
 
 /** The settings in the page URL, on top of the defaults. */
@@ -148,6 +156,7 @@ export function readShareParams(params: URLSearchParams): SharedState {
   const lat = params.get('lat')?.trim() ?? '';
   const lon = params.get('lon')?.trim() ?? '';
   const coordinates = lat !== '' || lon !== '';
+  const hasPlace = coordinates ? lat !== '' && lon !== '' : address !== '';
   const settings = decode(params.get('s') ?? '') ?? { values: DEFAULT_FORM, home: null };
 
   return {
@@ -159,7 +168,8 @@ export function readShareParams(params: URLSearchParams): SharedState {
       lon,
     },
     home: settings.home,
-    hasPlace: coordinates ? lat !== '' && lon !== '' : address !== '',
+    hasPlace,
+    center: hasPlace ? readCenter(params.get('center')) : undefined,
   };
 }
 

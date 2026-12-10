@@ -22,11 +22,10 @@ export type MapRequest = {
   displayName: string;
   /** Names for the title banner. */
   place: PlaceName;
-  /**
-   * Whether the centre is one specific spot (entered coordinates, or an address that resolved to
-   * a building or house number) rather than a town, postcode or region. Marked with a home.
-   */
+  /** Whether to draw a home at the original location. */
   pinpoint?: boolean;
+  /** The location entered by the user, which can differ from the chart center after panning. */
+  homeLocation?: Coordinates;
 };
 
 export type Bounds = {

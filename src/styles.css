@@ -296,6 +296,24 @@ input[type='range']:focus-visible {
   gap: 12px;
 }
 
+.map-position {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 12px;
+}
+
+.map-position output {
+  color: var(--ink-soft);
+  font-size: 0.95rem;
+}
+
+.map-position button {
+  padding: 5px 10px;
+  font-size: 0.95rem;
+}
+
 [hidden] {
   display: none !important;
 }
@@ -445,6 +463,7 @@ button.filling:disabled {
 }
 
 .preview {
+  position: relative;
   width: min(100%, calc(100vh - 48px));
   aspect-ratio: 1;
   display: grid;
@@ -464,6 +483,67 @@ button.filling:disabled {
   display: block;
   width: 100%;
   height: auto;
+}
+
+.preview-art {
+  width: 100%;
+  text-align: center;
+  /* The drawing is static. Let the preview receive mouse events across the entire SVG. */
+  pointer-events: none;
+}
+
+.pan-controls {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.pan-controls button {
+  position: absolute;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  font: 1.4rem/1 Georgia, serif;
+  box-shadow: 0 2px 6px rgb(43 33 24 / 0.3);
+  will-change: opacity;
+  opacity: 0;
+}
+
+.pan-north,
+.pan-south {
+  left: 50%;
+  translate: -50% 0;
+}
+
+.pan-west,
+.pan-east {
+  top: 50%;
+  translate: 0 -50%;
+}
+
+.pan-north { top: 2px; }
+.pan-south { bottom: 2px; }
+.pan-west { left: 2px; }
+.pan-east { right: 2px; }
+
+.pan-controls[data-input='mouse-active'] button,
+.pan-controls[data-input='touch'] button,
+.pan-controls[data-input='keyboard'] button:focus-visible {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.pan-controls button[aria-disabled='true'] {
+  cursor: progress;
+  color: var(--ink-soft);
+  background: var(--parchment);
+}
+
+@media (any-hover: none) {
+  .pan-controls:not([data-input]) button {
+    opacity: 1;
+    pointer-events: auto;
+  }
 }
 
 .placeholder {

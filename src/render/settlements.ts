@@ -64,6 +64,7 @@ export const markBox = (m: SettlementMark): Box => {
 
 export function placeSettlements(ctx: RenderContext): SettlementMark[] {
   const marks: SettlementMark[] = [];
+  const { home } = ctx.proj;
   for (const place of ctx.osm.places) {
     const geometry = place.feature.geometry;
     let x: number;
@@ -77,9 +78,8 @@ export function placeSettlements(ctx: RenderContext): SettlementMark[] {
     if (!Number.isFinite(x) || !Number.isFinite(y) || !ctx.proj.inside(x, y, 6)) continue;
     const mark: SettlementMark = { place, x, y, radius: MARK_RADIUS[place.rank] };
     // A place right where the home mark goes is named beside the home instead of drawn under it.
-    const [hx, hy] = ctx.proj.centre;
-    if (ctx.data.request.pinpoint && Math.hypot(x - hx, y - hy) < HOME_RADIUS * 1.2 && !marks.some((m) => m.home)) {
-      Object.assign(mark, { x: hx, y: hy, radius: HOME_RADIUS, home: true });
+    if (home && Math.hypot(x - home[0], y - home[1]) < HOME_RADIUS * 1.2 && !marks.some((m) => m.home)) {
+      Object.assign(mark, { x: home[0], y: home[1], radius: HOME_RADIUS, home: true });
     }
     marks.push(mark);
   }
@@ -130,10 +130,10 @@ const NEUTRAL_HALF_EXTENT_KM = 5;
 const STEPS_PER_DOUBLING = 1;
 const scaleShift = (halfExtentKm: number) => STEPS_PER_DOUBLING * Math.log2(NEUTRAL_HALF_EXTENT_KM / halfExtentKm);
 
-/** The home mark's footprint, or null when the map is not centred on one specific spot. */
+/** The home mark's footprint, when it appears on the chart. */
 export function homeBox(ctx: RenderContext): Box | null {
-  if (!ctx.data.request.pinpoint) return null;
-  const [x, y] = ctx.proj.centre;
+  if (!ctx.proj.home) return null;
+  const [x, y] = ctx.proj.home;
   const r = HOME_RADIUS;
   return { x0: x - r * 1.15, y0: y - r * 1.05, x1: x + r * 1.15, y1: y + r * 0.75 };
 }
@@ -471,8 +471,8 @@ export function drawSettlements(ctx: RenderContext, layer: SVGGElement, marks: S
     rnd();
     drawSettlementIcon(layer, m.icon ?? 'cottage', m.x, m.y, m.radius, rnd);
   }
-  if (ctx.data.request.pinpoint) {
-    const [x, y] = ctx.proj.centre;
+  if (ctx.proj.home) {
+    const [x, y] = ctx.proj.home;
     drawHome(layer, x, y, mulberry32(hashString(`home:${x}:${y}`)));
   }
 }

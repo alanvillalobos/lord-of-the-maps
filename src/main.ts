@@ -17,6 +17,18 @@ const createButton = $<HTMLButtonElement>('create');
 const progress = $<HTMLParagraphElement>('progress');
 const errorBox = $<HTMLParagraphElement>('error');
 const preview = $<HTMLDivElement>('preview');
+const previewArt = $<HTMLDivElement>('preview-art');
+const mapPosition = $<HTMLDivElement>('map-position');
+const mapCenter = $<HTMLOutputElement>('map-center');
+const recenterButton = $<HTMLButtonElement>('recenter');
+const panControls = $<HTMLDivElement>('pan-controls');
+const panSteps = [
+  { button: $<HTMLButtonElement>('pan-north'), dx: 0, dy: 1 },
+  { button: $<HTMLButtonElement>('pan-south'), dx: 0, dy: -1 },
+  { button: $<HTMLButtonElement>('pan-west'), dx: -1, dy: 0 },
+  { button: $<HTMLButtonElement>('pan-east'), dx: 1, dy: 0 },
+];
+const PAN_FRACTION = 0.1;
 const svgButton = $<HTMLButtonElement>('download-svg');
 const pngButton = $<HTMLButtonElement>('download-png');
 const copyButton = $<HTMLButtonElement>('copy-link');
@@ -41,6 +53,7 @@ let current: { svg: SVGSVGElement; data: MapData } | null = null;
 /** Where the current map was drawn (`placeKey`), and whether the home followed an exact address. */
 let drawnPlace: string | null = null;
 let drawnExact = false;
+let centerOverride: Coordinates | undefined;
 
 // ---------------------------------------------------------------------------------------------
 // Home mark: on for an exact street address, off for a town, postcode or coordinates. The
@@ -188,6 +201,7 @@ function setBusy(value: boolean): void {
   svgButton.disabled = !exportable;
   pngButton.disabled = !exportable;
   copyButton.disabled = !exportable;
+  syncMapNavigation();
 }
 
 const nextFrame = () => new Promise<void>((resolve) => requestAnimationFrame(() => setTimeout(resolve, 0)));
@@ -195,7 +209,7 @@ const nextFrame = () => new Promise<void>((resolve) => requestAnimationFrame(() 
 
 /** Put a map in the preview, fitted to its aspect ratio and as large as the window allows. */
 function showMap(svg: SVGSVGElement): void {
-  preview.replaceChildren(svg);
+  previewArt.replaceChildren(svg);
   preview.classList.add('has-map');
   const ratio = svg.width.baseVal.value / svg.height.baseVal.value;
   preview.style.aspectRatio = String(ratio);
@@ -203,7 +217,7 @@ function showMap(svg: SVGSVGElement): void {
 }
 
 /** Render with the current detail settings; the preview swaps only once the new map is complete. */
-async function draw(data: MapData): Promise<void> {
+async function draw(data: MapData, commit?: () => void): Promise<void> {
   setProgress('Inking the map…');
   await fontsReady;
   // Each stage of inking blocks the page, so the fill is set running towards the end before it
@@ -222,6 +236,9 @@ async function draw(data: MapData): Promise<void> {
     nextFrame,
   );
   inkTime.record(performance.now() - started, size);
+  // Back or Forward was pressed while drawing. The selected entry will be restored next.
+  if (restorePending) return;
+  commit?.();
   showMap(svg);
   current = { svg, data };
   markDrawn();
@@ -265,27 +282,26 @@ async function generate(): Promise<void> {
   createFill.start();
   try {
     const input = parseInput(values);
-    let centre: Coordinates;
+    let homeLocation: Coordinates;
     let displayName: string;
     let exactAddress = false;
     let place: PlaceName = { kind: 'coordinates' };
     if (input.kind === 'address') {
       setProgress('Seeking the place…');
       createFill.to(GEOCODE_END, 1500);
-      ({ centre, displayName, exactAddress, place } = await geocodeAddress(input.address));
+      ({ centre: homeLocation, displayName, exactAddress, place } = await geocodeAddress(input.address));
     } else {
-      centre = input.centre;
-      displayName = formatCoordinates(centre);
+      homeLocation = input.centre;
+      displayName = formatCoordinates(centerOverride ?? homeLocation);
     }
     const pinpoint = homeOverride ?? exactAddress;
     homeBox.checked = pinpoint;
     homeBox.indeterminate = false;
-    computeBounds(centre, input.shape); // validate before any network traffic
-
-    const data = await loadMapData({ centre, shape: input.shape, displayName, place, pinpoint });
-    await draw(data);
-    drawnPlace = placeKey(values);
-    drawnExact = exactAddress;
+    const data = await loadMapData({ centre: centerOverride ?? homeLocation, shape: input.shape, displayName, place, pinpoint, homeLocation });
+    await draw(data, () => {
+      drawnPlace = placeKey(values);
+      drawnExact = exactAddress;
+    });
     createFill.finish();
   } catch (error) {
     createFill.cancel();
@@ -295,6 +311,89 @@ async function generate(): Promise<void> {
     flushPendingRedraw();
   }
 }
+
+function syncMapNavigation(): void {
+  const hasMatchingMap = current !== null && drawnPlace === placeKey(readForm(form));
+  panControls.hidden = !hasMatchingMap;
+  for (const { button } of panSteps) button.setAttribute('aria-disabled', String(busy));
+  mapPosition.hidden = !hasMatchingMap || !centerOverride;
+  if (centerOverride) mapCenter.value = formatCoordinates(centerOverride);
+}
+
+async function moveMap(nextCenter?: Coordinates): Promise<void> {
+  if (!current || busy || panControls.hidden) return;
+  const { request } = current.data;
+  const center = nextCenter ?? request.homeLocation ?? request.centre;
+  const displayName = request.place.kind === 'coordinates' ? formatCoordinates(center) : request.displayName;
+
+  clearTimeout(redrawTimer);
+  errorBox.hidden = true;
+  setBusy(true);
+  createFill.start();
+  try {
+    const data = await loadMapData({ ...request, centre: center, displayName });
+    await draw(data, () => {
+      centerOverride = nextCenter;
+      drawnPlace = placeKey(readForm(form));
+      syncUrl();
+    });
+    createFill.finish();
+  } catch (error) {
+    createFill.cancel();
+    showError(error);
+  } finally {
+    setBusy(false);
+    flushPendingRedraw();
+  }
+}
+
+for (const { button, dx, dy } of panSteps) {
+  button.addEventListener('click', () => {
+    if (!current) return;
+    const { bounds, request } = current.data;
+    void moveMap({
+      lat: request.centre.lat + dy * PAN_FRACTION * (bounds.north - bounds.south),
+      lon: request.centre.lon + dx * PAN_FRACTION * (bounds.east - bounds.west),
+    });
+  });
+}
+recenterButton.addEventListener('click', () => void moveMap());
+
+let panIdleTimer: ReturnType<typeof setTimeout> | undefined;
+let lastMouseX: number | undefined;
+let lastMouseY: number | undefined;
+function hideMouseArrows(): void {
+  clearTimeout(panIdleTimer);
+  panControls.dataset.input = 'mouse-idle';
+}
+function revealMouseArrows(event: PointerEvent): void {
+  if (event.pointerType !== 'mouse') return;
+  // A redraw can retarget the pointer without the user moving it.
+  if (event.type === 'pointermove' && event.clientX === lastMouseX && event.clientY === lastMouseY) return;
+  lastMouseX = event.clientX;
+  lastMouseY = event.clientY;
+  if (panControls.dataset.input !== 'mouse-active') panControls.dataset.input = 'mouse-active';
+  clearTimeout(panIdleTimer);
+  panIdleTimer = setTimeout(hideMouseArrows, 3000);
+}
+preview.addEventListener('pointerenter', revealMouseArrows);
+preview.addEventListener('pointermove', revealMouseArrows);
+preview.addEventListener('pointerleave', (event) => {
+  if (event.pointerType === 'mouse') hideMouseArrows();
+});
+window.addEventListener('blur', () => {
+  if (panControls.dataset.input === 'mouse-active') hideMouseArrows();
+});
+preview.addEventListener('pointerdown', (event) => {
+  if (event.pointerType === 'mouse') return;
+  clearTimeout(panIdleTimer);
+  panControls.dataset.input = 'touch';
+});
+document.addEventListener('keydown', (event) => {
+  if (event.key !== 'Tab') return;
+  clearTimeout(panIdleTimer);
+  panControls.dataset.input = 'keyboard';
+});
 
 /** Re-render the current map's cached data at the new detail level. */
 async function redraw(): Promise<void> {
@@ -339,20 +438,23 @@ form.addEventListener('change', (event) => {
 });
 form.addEventListener('input', (event) => {
   const name = (event.target as HTMLInputElement).name;
-  if (name === 'mode' || name === 'address' || name === 'lat' || name === 'lon') resetHome();
+  if (name === 'mode' || name === 'address' || name === 'lat' || name === 'lon') {
+    centerOverride = undefined;
+    resetHome();
+  }
 });
 
 // ---------------------------------------------------------------------------------------------
 // Shareable URL: the address bar always holds the current settings. Registered after the
 // listeners above, so it sees the form (and home override) once they have updated it.
 
-const syncUrl = () => updateUrl(writeShareParams(readForm(form), homeOverride));
+const syncUrl = () => updateUrl(writeShareParams(readForm(form), homeOverride, centerOverride));
 
 /** The settings that need the map data fetched again when they change: the place and its size. */
 function placeKey(v: FormValues): string {
   const where = v.mode === 'coordinates' ? [v.lat.trim(), v.lon.trim()] : [v.address.trim()];
   const size = v.shape === 'rect' ? [v.width, v.height] : [v.radius];
-  return JSON.stringify([v.mode, ...where, v.shape, ...size]);
+  return JSON.stringify([v.mode, ...where, v.shape, ...size, centerOverride]);
 }
 
 /**
@@ -367,6 +469,7 @@ function restoreFromUrl(): void {
   }
   clearTimeout(redrawTimer);
   const shared = readShareParams(new URLSearchParams(location.search));
+  centerOverride = shared.center;
   writeForm(form, shared.values);
   syncVisibility();
   syncDetailLabels();
@@ -376,7 +479,10 @@ function restoreFromUrl(): void {
     homeBox.checked = shared.home;
     homeBox.indeterminate = false;
   }
-  if (!shared.hasPlace) return;
+  if (!shared.hasPlace) {
+    syncMapNavigation();
+    return;
+  }
   if (current && drawnPlace === placeKey(shared.values)) {
     const pinpoint = shared.home ?? drawnExact;
     homeBox.checked = pinpoint;
@@ -411,6 +517,8 @@ document.addEventListener('keydown', (event) => {
 
 form.addEventListener('input', syncUrl);
 form.addEventListener('change', syncUrl);
+form.addEventListener('input', syncMapNavigation);
+form.addEventListener('change', syncMapNavigation);
 
 // ---------------------------------------------------------------------------------------------
 // Export
@@ -473,6 +581,7 @@ pngButton.addEventListener('click', () => void runExport('png'));
 // Startup: settings come from the URL; a link that names a place draws its map straight away.
 
 const shared = readShareParams(new URLSearchParams(location.search));
+centerOverride = shared.center;
 writeForm(form, shared.values);
 syncVisibility();
 syncDetailLabels();
@@ -482,6 +591,6 @@ if (shared.home !== null) {
   homeBox.checked = shared.home;
   homeBox.indeterminate = false;
 }
-updateUrl(writeShareParams(readForm(form), homeOverride), { replace: true });
+updateUrl(writeShareParams(readForm(form), homeOverride, centerOverride), { replace: true });
 if (shared.hasPlace) void generate();
 void removeStaleBundles();

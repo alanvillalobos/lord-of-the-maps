@@ -57,6 +57,14 @@
             <label><input id="home" type="checkbox" /> Mark home on the map</label>
           </div>
 
+          <div id="map-position" class="map-position" hidden>
+            <div class="field">
+              <label for="map-center">Map center</label>
+              <output id="map-center"></output>
+            </div>
+            <button id="recenter" type="button">Recenter</button>
+          </div>
+
           <fieldset class="modes">
             <legend>Shape</legend>
             <label><input type="radio" name="shape" value="circle" checked /> Circle</label>
@@ -124,7 +132,15 @@
 
       <section class="stage" aria-label="Map preview">
         <div id="preview" class="preview">
-          <p class="placeholder">Your map will appear here.</p>
+          <div id="preview-art" class="preview-art">
+            <p class="placeholder">Your map will appear here.</p>
+          </div>
+          <div id="pan-controls" class="pan-controls" role="group" aria-label="Pan map" hidden>
+            <button id="pan-north" class="pan-north" type="button" aria-label="Pan north" title="Pan north by 10%">↑</button>
+            <button id="pan-south" class="pan-south" type="button" aria-label="Pan south" title="Pan south by 10%">↓</button>
+            <button id="pan-west" class="pan-west" type="button" aria-label="Pan west" title="Pan west by 10%">←</button>
+            <button id="pan-east" class="pan-east" type="button" aria-label="Pan east" title="Pan east by 10%">→</button>
+          </div>
         </div>
       </section>
     </main>
