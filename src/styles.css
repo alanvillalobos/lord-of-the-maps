@@ -473,6 +473,7 @@ button.filling:disabled {
 }
 
 .preview.has-map {
+  container-type: size;
   /* JS sets aspect-ratio and width from the map's own proportions. */
   border: 0;
   background: none;
@@ -494,14 +495,21 @@ button.filling:disabled {
 
 .pan-controls {
   position: absolute;
-  inset: 0;
+  right: 6px;
+  bottom: 6px;
+  --button-size: min(44px, calc((100cqw - 28px) / 4), calc((100cqh - 18px) / 3));
+  display: grid;
+  grid-template-columns: repeat(3, var(--button-size)) 4px var(--button-size);
+  grid-template-rows: repeat(3, var(--button-size));
+  grid-template-areas:
+    ".    north .    . zoom"
+    "west .     east . zoom"
+    ".    south .    . zoom";
+  gap: 3px;
   pointer-events: none;
 }
 
 .pan-controls button {
-  position: absolute;
-  width: 44px;
-  height: 44px;
   padding: 0;
   font: 1.4rem/1 Georgia, serif;
   box-shadow: 0 2px 6px rgb(43 33 24 / 0.3);
@@ -509,24 +517,19 @@ button.filling:disabled {
   opacity: 0;
 }
 
-.pan-north,
-.pan-south {
-  left: 50%;
-  translate: -50% 0;
+.pan-north { grid-area: north; }
+.pan-south { grid-area: south; }
+.pan-west { grid-area: west; }
+.pan-east { grid-area: east; }
+.zoom-controls {
+  grid-area: zoom;
+  align-self: center;
+  display: grid;
+  grid-auto-rows: var(--button-size);
+  gap: 3px;
 }
 
-.pan-west,
-.pan-east {
-  top: 50%;
-  translate: 0 -50%;
-}
-
-.pan-north { top: 2px; }
-.pan-south { bottom: 2px; }
-.pan-west { left: 2px; }
-.pan-east { right: 2px; }
-#zoom-in { top: 2px; right: 2px; }
-#zoom-out { bottom: 2px; right: 2px; }
+.zoom-controls button { border-radius: 10px; }
 
 .pan-controls[data-input='mouse-active'] button,
 .pan-controls[data-input='touch'] button,
