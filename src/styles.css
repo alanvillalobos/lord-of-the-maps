@@ -510,11 +510,47 @@ button.filling:disabled {
 }
 
 .pan-controls button {
+  display: grid;
+  place-items: center;
   padding: 0;
-  font: 1.4rem/1 Georgia, serif;
-  box-shadow: 0 2px 6px rgb(43 33 24 / 0.3);
+  color: var(--ink);
+  background: rgb(246 236 208 / 0.92);
+  border: 1px solid rgb(43 33 24 / 0.45);
+  border-radius: 50%;
+  box-shadow:
+    0 1px 2px rgb(43 33 24 / 0.25),
+    0 3px 8px rgb(43 33 24 / 0.12),
+    inset 0 1px 0 rgb(255 255 255 / 0.55);
+  backdrop-filter: blur(2px);
   will-change: opacity;
   opacity: 0;
+  transition:
+    opacity 160ms ease,
+    background-color 120ms ease,
+    border-color 120ms ease,
+    transform 80ms ease;
+}
+
+.pan-controls button svg {
+  width: 55%;
+  height: 55%;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.pan-controls button:hover:not([aria-disabled='true']) {
+  background: #fbf4e0;
+  border-color: var(--ink);
+}
+
+.pan-controls button:active:not([aria-disabled='true']) {
+  transform: translateY(1px);
+  box-shadow:
+    0 1px 1px rgb(43 33 24 / 0.25),
+    inset 0 1px 2px rgb(43 33 24 / 0.15);
 }
 
 .pan-north { grid-area: north; }
@@ -526,10 +562,17 @@ button.filling:disabled {
   align-self: center;
   display: grid;
   grid-auto-rows: var(--button-size);
-  gap: 3px;
 }
 
-.zoom-controls button { border-radius: 10px; }
+.pan-controls .zoom-controls button:first-child {
+  border-radius: calc(var(--button-size) / 2) calc(var(--button-size) / 2) 0 0;
+  border-bottom-color: rgb(43 33 24 / 0.2);
+}
+
+.pan-controls .zoom-controls button:last-child {
+  border-radius: 0 0 calc(var(--button-size) / 2) calc(var(--button-size) / 2);
+  border-top: 0;
+}
 
 .pan-controls[data-input='mouse-active'] button,
 .pan-controls[data-input='touch'] button,
@@ -541,7 +584,7 @@ button.filling:disabled {
 .pan-controls button[aria-disabled='true'] {
   cursor: progress;
   color: var(--ink-soft);
-  background: var(--parchment);
+  background: rgb(229 210 162 / 0.92);
 }
 
 @media (any-hover: none) {
