@@ -495,30 +495,36 @@ button.filling:disabled {
 
 .pan-controls {
   position: absolute;
-  right: 12px;
-  bottom: 12px;
+  right: 10px;
+  bottom: 10px;
   isolation: isolate;
-  --button-size: min(44px, calc((100cqw - 46px) / 4), calc((100cqh - 36px) / 3));
+  /* Compact for a mouse; full 44px touch targets for fingers. */
+  --button-max: 32px;
+  --button-size: min(var(--button-max), calc((100cqw - 36px) / 4), calc((100cqh - 28px) / 3));
   display: grid;
-  grid-template-columns: repeat(3, var(--button-size)) 4px var(--button-size);
+  grid-template-columns: repeat(3, var(--button-size)) 3px var(--button-size);
   grid-template-rows: repeat(3, var(--button-size));
   grid-template-areas:
     ".    north .    . zoom"
     "west .     east . zoom"
     ".    south .    . zoom";
-  gap: 3px;
+  gap: 2px;
   pointer-events: none;
+}
+
+@media (pointer: coarse) {
+  .pan-controls { --button-max: 44px; }
 }
 
 /* A frosted backing panel so the controls stay legible over busy map detail. */
 .pan-controls::before {
   content: '';
   position: absolute;
-  inset: -7px;
+  inset: -5px;
   z-index: -1;
   background: rgb(241 229 196 / 0.5);
   border: 1px solid rgb(43 33 24 / 0.18);
-  border-radius: 14px;
+  border-radius: 11px;
   box-shadow: 0 2px 10px rgb(43 33 24 / 0.15);
   backdrop-filter: blur(3px);
   opacity: 0;
