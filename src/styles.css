@@ -495,9 +495,10 @@ button.filling:disabled {
 
 .pan-controls {
   position: absolute;
-  right: 6px;
-  bottom: 6px;
-  --button-size: min(44px, calc((100cqw - 28px) / 4), calc((100cqh - 18px) / 3));
+  right: 12px;
+  bottom: 12px;
+  isolation: isolate;
+  --button-size: min(44px, calc((100cqw - 46px) / 4), calc((100cqh - 36px) / 3));
   display: grid;
   grid-template-columns: repeat(3, var(--button-size)) 4px var(--button-size);
   grid-template-rows: repeat(3, var(--button-size));
@@ -507,6 +508,33 @@ button.filling:disabled {
     ".    south .    . zoom";
   gap: 3px;
   pointer-events: none;
+}
+
+/* A frosted backing panel so the controls stay legible over busy map detail. */
+.pan-controls::before {
+  content: '';
+  position: absolute;
+  inset: -7px;
+  z-index: -1;
+  background: rgb(241 229 196 / 0.5);
+  border: 1px solid rgb(43 33 24 / 0.18);
+  border-radius: 14px;
+  box-shadow: 0 2px 10px rgb(43 33 24 / 0.15);
+  backdrop-filter: blur(3px);
+  opacity: 0;
+  transition: opacity 160ms ease;
+}
+
+.pan-controls[data-input='mouse-active']::before,
+.pan-controls[data-input='touch']::before,
+.pan-controls[data-input='keyboard']:focus-within::before {
+  opacity: 1;
+}
+
+@media (any-hover: none) {
+  .pan-controls:not([data-input])::before {
+    opacity: 1;
+  }
 }
 
 .pan-controls button {
